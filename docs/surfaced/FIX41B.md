@@ -31,13 +31,13 @@ Built against `docs/specs/FIX41B_paste_search_key.md`.
   - Wired `WebSearchPanel` into `SettingsCenter` and added the `"API key not set up"` -> `"Set up API key"` guard box above the composer when a Tavily option without a key is selected in the Web search dropdown.
 - `README.md`:
   - Added one sentence in the `search_options` section noting that the Tavily key can be pasted in Settings -> Web Search (in memory for the current run only) or set as `TAVILY_API_KEY`.
-- `tests/test_fix41b_search_key.py` (new):
+- `tests/pytest/test_fix41b_search_key.py` (new):
   - Added 17 test cases covering setup/hello/Bearer header, zero secret leakage across hello/bridge/logs/egress/run records/settings JSON, clearing with and without env fallback, invalid setup rejection (`bad_setup`), and pasted-key override of env var.
 
 ## Checks
 
 - **Pytest (before):** `1014 passed` (`.venv/Scripts/python.exe -m pytest -q --tb=short`)
-- **Pytest (after):** `1031 passed` in 20.53s (`.venv/Scripts/python.exe -m pytest -q --tb=short`, including 17 new tests in `tests/test_fix41b_search_key.py`)
+- **Pytest (after):** `1031 passed` in 20.53s (`.venv/Scripts/python.exe -m pytest -q --tb=short`, including 17 new tests in `tests/pytest/test_fix41b_search_key.py`)
 - **Web TypeScript & build:** `npx tsc --noEmit` (in `web/`) and `npm --prefix web run build` both exited 0.
 - **Attack suite (`evidence/attack_suite_v1`):**
   - `../../.venv/Scripts/python.exe harness/run_suite.py --validate`: `159 cases loaded, 0 invalid`

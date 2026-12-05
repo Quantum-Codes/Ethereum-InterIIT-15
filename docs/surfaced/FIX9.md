@@ -20,8 +20,8 @@ Work package: **FIX9** (`docs/specs/FIX9_pdf_page_cap.md`)
 - Risk if left as is: `pdf_extractor_missing` remains harmless dead code unless explicitly removed; the four self-authored messages may need copy review if exact phrasing is desired.
 
 ## Tests and TypeScript check not executed locally
-- Where: `tests/test_visibility.py`, `tests/test_app.py`, `web/src/state.ts`
+- Where: `tests/pytest/test_visibility.py`, `tests/pytest/test_app.py`, `web/src/state.ts`
 - Question: Shell commands are disallowed in this work package, so `pytest` and `npm --prefix web run build` (`tsc --noEmit`) could not be run after editing.
-- What I did for now: Added PyMuPDF-built 30-page and 31-page unit tests in `tests/test_visibility.py` and `tests/test_app.py`, plus a static check of `explainRunError` in `tests/test_app.py`, and inspected all modified files line-by-line.
+- What I did for now: Added PyMuPDF-built 30-page and 31-page unit tests in `tests/pytest/test_visibility.py` and `tests/pytest/test_app.py`, plus a static check of `explainRunError` in `tests/pytest/test_app.py`, and inspected all modified files line-by-line.
 - Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q` and `npm --prefix web run build` to verify all 700+ tests and TypeScript compilation.
 - Risk if left as is: Changes are unexecuted until the orchestrator runs the suite and frontend build.

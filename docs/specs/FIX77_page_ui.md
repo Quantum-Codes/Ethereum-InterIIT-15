@@ -24,4 +24,4 @@ offline indicator), `web/src/App.tsx` (only to wire the overlay/indicator state)
    the dismissal resets (so a later offline period shows the overlay again). Use `navigator.onLine` and the existing
    `online`/`offline` listeners; no network probes.
 
-Run `npm --prefix web run build`. Python tests in `tests/test_fix77_page_ui.py`.
+Run `npm --prefix web run build`. Python tests in `tests/pytest/test_fix77_page_ui.py`.

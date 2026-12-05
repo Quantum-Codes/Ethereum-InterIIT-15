@@ -18,4 +18,4 @@ Details: `redteam_scratch\findings\C.md`, `DE_verified.md` (D-4).
 4. **D-4**: Helios own-IP consent is per prompt: stop the Helios process when the consented run ends, when the user answers
    "No, skip", and when Settings switch to Tor; a later prompt asks again.
 
-Run `npm --prefix web run build` (you change bridge.ts). Tests in `tests/test_fix75_bridge_session.py`.
+Run `npm --prefix web run build` (you change bridge.ts). Tests in `tests/pytest/test_fix75_bridge_session.py`.

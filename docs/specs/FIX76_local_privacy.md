@@ -17,4 +17,4 @@ account in). Cases: `EXT-R01`, `EXT-R02`. Details: `redteam_scratch\findings\G.m
 4. **C-4**: `_write_env_secret` writes atomically with 0600 from creation (same helper). Note in your report that on Windows
    chmod does not restrict ACLs (documented limitation; do not add icacls calls).
 
-Tests in `tests/test_fix76_local_privacy.py`.
+Tests in `tests/pytest/test_fix76_local_privacy.py`.

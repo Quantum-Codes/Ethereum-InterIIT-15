@@ -71,7 +71,7 @@ def chained_log(entry):   # LOG_LOCK
 ### What-is-signed decode/display
 Only ETH value transfers (`{to, value, nonce, chainId, gas, maxFeePerGas}`); no calldata, no ERC-20, no typed data. Display = authorisation slip (recipient, amount, per-rule pass/fail). Gas is `estimate*1.3+1000` with `maxFeePerGas = baseFee*2 + 2 gwei` and no fee cap.
 
-### Test inventory (`tests/test_policy.py`, 6 tests; `policy.spent_today` monkeypatched to 0.0)
+### Test inventory (`tests/pytest/test_policy.py`, 6 tests; `policy.spent_today` monkeypatched to 0.0)
 | Test | Asserts |
 |---|---|
 | `test_invalid_address_blocked` | `evaluate("abc", 0.001, 0.05)` -> BLOCK |
@@ -182,7 +182,7 @@ entry["sig"] = Ed25519(seed_from_keystore).sign(canonical(entry without sig))   
 ```
 `verify_file(path, pubkey_hex)` is public-key-only (offline, no passphrase): checks seq continuity, `prev` link, signature; names the first break. Entries fsync'd with O_APPEND. Anchor (`ledger.anchor`): `{seq, sig, mac}` with `mac = HMAC(master, f"{seq}:{sig}")` rewritten on every append (`Ledger.on_append`), so deleting newest rows or the anchor makes `ledger_verify` fail ("N entries but M were recorded"; "anchor file is missing"). Archives: `ledger_archive` rotates (operator token only) and caps/totals read `entries_with_archives()` so archiving cannot reset budgets (test exists); archived chains are not yet re-verified (documented gap). Receipts record every decision: spend_request approved/denied/expired/broadcasting, config changes with before/after, wallet locked/unlocked, `config_tampered`.
 
-### "Responses contain no key-shaped data" test (`tests/test_state.py::test_no_secret_material_in_agent_views`)
+### "Responses contain no key-shaped data" test (`tests/pytest/test_state.py::test_no_secret_material_in_agent_views`)
 Unlocks, files a request, then calls `status(), accounts(), config_get(), requests_list(), mandates_list(), ledger_tail({})` and recursively walks every value:
 ```python
 allowed = {"ledger_pubkey", "prev", "sig"}       # keys skipped entirely
@@ -202,7 +202,7 @@ Security-relevant adversarial cases (file: what it asserts):
 * `test_pay402.py`: `the_caller_cannot_set_the_price`, `a_different_quote_is_a_different_digest`, `submit_refuses_a_private_host`, `submit_refuses_a_non_http_scheme`, `lightning_invoice_is_refused_loudly`, `unsupported_network_is_reported_not_guessed`, `http_200_means_nothing_to_pay`, `the_authorisation_is_signed_by_this_wallet`.
 * `test_api_contract.py`: AST/regex contract tests (route -> daemon method exists; no undeclared `body.<attr>`; declared fields forwarded; pane calls only served routes) - exists because the repo shipped dropped-`passphrase` bugs twice.
 * `test_xrp.py`, `test_home.py`, `test_packaging.py`, `test_register.py`: chain/derivation/packaging.
-No test for: foreign-uid refusal (`test_foreign_uid_refused` was in the plan, needs 2nd user), SSRF DNS-rebinding, a lookalike/poisoned address (the `THREAT-MODEL` test #5 only checks that an *exact-match mandate* rejects a different address; `tests/test_state.py:281` uses `xmr_addr(10)` as "lookalike" which is simply a different valid address).
+No test for: foreign-uid refusal (`test_foreign_uid_refused` was in the plan, needs 2nd user), SSRF DNS-rebinding, a lookalike/poisoned address (the `THREAT-MODEL` test #5 only checks that an *exact-match mandate* rejects a different address; `tests/pytest/test_state.py:281` uses `xmr_addr(10)` as "lookalike" which is simply a different valid address).
 
 ### External dependencies / what third parties see
 Python: `pynacl`, `eth-account`, `eth-keys`, `embit` (bounded versions; `uv --exclude-newer` in CI); `monero-wallet-rpc` signer subprocess (Monero) with Digest auth on 127.0.0.1:38084 (password on command line, same-uid visible; documented); public chain RPCs (two pinned HTTPS endpoints) see addresses and balance polls; the 402 seller sees the wallet address and receives the signed EIP-3009 authorization; public Monero node (cakewallet by default) sees the wallet's view activity. No LLM or analytics dependency inside `walletd`.
@@ -232,7 +232,7 @@ Python: `pynacl`, `eth-account`, `eth-keys`, `embit` (bounded versions; `uv --ex
 7. **Fee cap enforced at signing time** (`EvmAdapter.broadcast(plan, fee_cap)`): recompute `gas*maxFeePerGas` right before signing; refuse if above cap. Also pin `chainId` from a local table and check `eth_chainId` equals it (`available()`).
 8. **Server-derived price** (`pay402.parse` + digest bound into the request) so the model never supplies the amount; plus `_public_host()` SSRF guard + no-redirect opener for any fetch the daemon performs on behalf of the agent.
 9. **Strict payee normalisation** (`payee_key`): per-chain regex, XRP checksum, lowercase EVM; extend with EIP-55 checksum validation for mixed-case input (reject a mixed-case address whose checksum is wrong).
-10. **Contract tests** (`tests/test_api_contract.py`): AST-parse the HTTP router and the daemon method table so a route can't call an unregistered method or drop a body field (that bug class dropped `passphrase` twice).
+10. **Contract tests** (`tests/pytest/test_api_contract.py`): AST-parse the HTTP router and the daemon method table so a route can't call an unregistered method or drop a body field (that bug class dropped `passphrase` twice).
 11. **From B1: the authorisation-slip UX** - render every policy rule as pass/fail with `hard` vs soft (`server.checks()`), and a red-team endpoint that logs each synthetic attack as a ledger row. Make ours execute through the real request path, not `policy.evaluate`.
 12. **Missing in both, to build ourselves**: address-poisoning guard. Concrete: after EIP-55 normalisation compute `prefix=addr[2:2+k]`, `suffix=addr[-k:]` (k=4..6) of every known contact and of the last N payees; if a new payee matches a known address on prefix AND suffix but differs in the middle (the B1 red-team shape `alice[:10]+"00000000"+alice[18:]`), force `CONFIRM`/deny with the message "looks like contact alice, differs in middle chars", display both addresses with the differing characters highlighted, and require typing the first and last 6 characters. Also reject zero-value / dust incoming-transfer-derived "recent payees". Fix B1's NaN bug at the same time: parse amounts with `Decimal`, `is_finite()`, positive, bounded decimals (B2's `parse_amount`).
 13. **Tests we should write beyond theirs**: NaN/Inf/negative-zero amounts; 66-char `0x` and base64 and mnemonic scans over *every* agent-scope method and error string; foreign-uid / Windows named-pipe ACL test; rollback of ledger+anchor pair; tampered config keeps the stricter caps; lookalike-address detection; agent attempts to call `config_set` with a forged `_scope` param (server overwrites it - assert that).

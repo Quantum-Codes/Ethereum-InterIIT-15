@@ -4,7 +4,7 @@ Read `docs/specs/COMMON.md` first; every rule applies, above all rule 7 (surface
 Surfaced file: `docs/surfaced/WP7.md`. Then read `docs/specs/WP6A_doc_search.md` and
 `docs/specs/WP6B_allowance_tools.md` (both are already implemented; read the code they describe in
 `src/access_layer/tools/`), every file in `src/access_layer/dag/`, `src/access_layer/policy/trust.py`,
-`tests/test_dag.py`, `tests/test_integration.py`.
+`tests/pytest/test_dag.py`, `tests/pytest/test_integration.py`.
 
 Another agent (WP8) is working in parallel on `src/access_layer/policy/`. Do not touch it. WP8 is adding
 approval summaries and cap rules for the new sign tools (`transferfrom`, `revoke_allowance`,
@@ -16,7 +16,7 @@ WP8's code being present.
 ## Files you own (touch nothing else)
 - `src/access_layer/dag/parser.py`, `static_checks.py`, `scheduler.py`, `executor.py`, `preflight.py`,
   `__init__.py`
-- `tests/test_dag.py`, `tests/test_integration.py`
+- `tests/pytest/test_dag.py`, `tests/pytest/test_integration.py`
 - `docs/modules/dag.md`
 Not yours: `dag/models.py`, `core/`, `tools/`, `policy/`, `front/`. Surface anything you need changed there.
 

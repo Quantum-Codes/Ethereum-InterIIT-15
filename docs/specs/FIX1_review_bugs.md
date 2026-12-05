@@ -23,7 +23,7 @@ The approval summary must reach the screen the user approves on.
   as today. `textContent` only, never `innerHTML`. If `summary` is missing, show a visible warning
   "No summary supplied" above the raw request.
 
-## Agent WEB owns: `src/access_layer/webfetch/*`, `tests/test_websearch.py`
+## Agent WEB owns: `src/access_layer/webfetch/*`, `tests/pytest/test_websearch.py`
 - F2  Hidden text reaches the extractor: a self-closing hidden element (`<div style='display:none'/>X`) and
       a mis-nested close tag (`<span style='display:none'><div></span>X`) end the hidden region earlier than
       a browser would. Make hiding last as long as a browser keeps the element open; when unsure, keep
@@ -37,7 +37,7 @@ The approval summary must reach the screen the user approves on.
 - Update the module docstring of `visible_text.py` to list what it still does not catch.
 
 ## Agent BRIDGE owns: `src/access_layer/bridge/*`, `web/src/main.ts`, `web/index.html`,
-##                    `tests/test_bridge.py`, `docs/bridge_protocol.md`
+##                    `tests/pytest/test_bridge.py`, `docs/bridge_protocol.md`
 - F1 (page half) as specified above.
 - F4  Timeout handling. Add a protocol message server -> page `{"v":1,"type":"cancel","id":...}` sent when a
       request times out or the run is forgotten; the page closes the prompt, clears `busy`, and answers
@@ -61,8 +61,8 @@ The approval summary must reach the screen the user approves on.
 - Keep `docs/bridge_protocol.md` exactly in line with the code.
 
 ## Agent POLICY owns: `src/access_layer/policy/*`, `src/access_layer/tools/*` (except `websearch.py`),
-##                    `src/access_layer/core/tokens.py`, `tests/test_policy.py`, `tests/test_sign_tools.py`,
-##                    `tests/test_read_tools.py`
+##                    `src/access_layer/core/tokens.py`, `tests/pytest/test_policy.py`, `tests/pytest/test_sign_tools.py`,
+##                    `tests/pytest/test_read_tools.py`
 - F3  `policy/allowance.py`: a `needs_allowance` entry for a non-native token with a missing or malformed
       `token_address`, `spender` or `amount` raises `ModuleError("policy.allowance", "bad_allowance_meta")`.
       Only a native token returns `None` without reading the chain.
@@ -74,8 +74,8 @@ The approval summary must reach the screen the user approves on.
       value has.
 - F16 `core/tokens.py`: no code path rounds. More decimals than the token has is always `too_many_decimals`.
 
-## Agent DAG owns: `src/access_layer/dag/executor.py`, `dag/preflight.py`, `tests/test_dag.py`,
-##                 `tests/test_integration.py`
+## Agent DAG owns: `src/access_layer/dag/executor.py`, `dag/preflight.py`, `tests/pytest/test_dag.py`,
+##                 `tests/pytest/test_integration.py`
 - F1 (executor half) as specified above.
 - F13 The disabled-tools check must not be skippable: `run_dag(check=False)` and a direct call to
       `preflight` still enforce `ctx.policy.enabled_tools` for every node they execute.

@@ -29,7 +29,7 @@
 - `web/src/components/SettingsCenter.css`: styles for `.kibo-token-rule-warn`, `.kibo-cap-field-error`, `.kibo-auto-input-error`, and column layout for `.kibo-token-footer`.
 - `web/src/App.tsx`: `capRuleErrors(tokens)` check in `gatherSettings()` and error-first check in `handleSaveSettings()`.
 - `src/access_layer/app/session.py`: `bad_setup` guard on save in `apply_page_setup()`.
-- `tests/test_fix86_caps_above_auto_approve.py` *(new)*: 11 pytest tests covering `auto == cap`, `auto > cap`, partial updates, `auto` just below both caps, `auto` off/absent, unset caps, and legacy start-up policy load.
+- `tests/pytest/test_fix86_caps_above_auto_approve.py` *(new)*: 11 pytest tests/pytest covering `auto == cap`, `auto > cap`, partial updates, `auto` just below both caps, `auto` off/absent, unset caps, and legacy start-up policy load.
 - `docs/surfaced/FIX86.md` *(new)*: this report.
 
 ## How the thumb-position problem is handled
@@ -71,7 +71,7 @@ Whenever auto-approve, a slider minimum/maximum, or the step changes (or a cap t
 
 ## Test results
 
-- **Full pytest suite** (`.venv/Scripts/python.exe -m pytest -q --tb=short`): **2193 passed, 0 failed** in 125.39s (up from 2182 baseline + 11 new tests in `tests/test_fix86_caps_above_auto_approve.py`).
+- **Full pytest suite** (`.venv/Scripts/python.exe -m pytest -q --tb=short`): **2193 passed, 0 failed** in 125.39s (up from 2182 baseline + 11 new tests in `tests/pytest/test_fix86_caps_above_auto_approve.py`).
 - **Web frontend build** (`npm --prefix web run build`): **passed** (`tsc --noEmit && vite build`, built in 2.66s).
 
 ## Anything not done

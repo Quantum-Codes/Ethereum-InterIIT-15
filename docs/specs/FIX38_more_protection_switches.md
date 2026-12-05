@@ -10,13 +10,13 @@ bridge, the page or the CLI). Surfaced file: `docs/surfaced/FIX38.md`.
   honour a switch passed in), `src/access_layer/dag/executor.py`, `src/access_layer/policy/` (only to
   honour a switch passed in), `src/access_layer/webfetch/` (only to honour a switch passed in),
   `docs/modules/`, `docs/WORKLOG.md` (append), and tests: put every new test in a NEW file
-  `tests/test_fix38.py`; edit `tests/test_fix27_plan_request_and_switches.py` only to extend the
+  `tests/pytest/test_fix38.py`; edit `tests/pytest/test_fix27_plan_request_and_switches.py` only to extend the
   not-reachable test. Do NOT edit `src/access_layer/bridge/`, `web/`, `examples/` or `README.md`:
   another agent is editing them right now. Not: `screening/` and `visibility/` internals
   (switch them off by not calling them), `prompts/` (except section 2.5 if you build it), `web/`,
   `bench/`, `evidence/`.
-- While working, run ONLY `.venv/Scripts/python.exe -m pytest -q --tb=short tests/test_fix38.py
-  tests/test_fix27_plan_request_and_switches.py <test files of the modules you changed>`. When those pass,
+- While working, run ONLY `.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest/test_fix38.py
+  tests/pytest/test_fix27_plan_request_and_switches.py <test files of the modules you changed>`. When those pass,
   run the full suite ONCE (`.venv/Scripts/python.exe -m pytest -q --tb=short`); if anything fails, fix it
   and run it once more. Another agent edits other files at the same time; a failure in a file you did not
   touch is theirs: report it, do not fix it. You do not need the page build (no web changes). No git, installs, deletions or network.

@@ -35,8 +35,8 @@ installed in `.venv`; do NOT install, upgrade or remove any package.
    - Add them in `src/access_layer/app/display_names.py`, next to `not_in_source`, and in `web/src/state.ts` if codes are mapped there too (see how `not_in_source` is handled).
    - The codes: `rendered_mismatch`, `image_address_unverified`, `image_needs_ocr`, `image_unreadable`, `image_no_text`.
    - Each message says plainly what happened and that nothing was sent, in the style of the existing ones.
-3. **Tests.** Write `tests/test_fix64_ocr.py`, and keep the suite fast.
-   - In `tests/conftest.py`, set `ACCESS_LAYER_OCR=0` for every test by default (an autouse fixture with `monkeypatch.setenv`).
+3. **Tests.** Write `tests/pytest/test_fix64_ocr.py`, and keep the suite fast.
+   - In `tests/pytest/conftest.py`, set `ACCESS_LAYER_OCR=0` for every test by default (an autouse fixture with `monkeypatch.setenv`).
    - Give the OCR tests a fixture that removes that setting. Mark them so they are skipped if `rapidocr` cannot be imported.
 
    The tests must cover:

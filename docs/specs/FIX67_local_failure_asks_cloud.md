@@ -52,7 +52,7 @@ The fallback sends data off the machine, so it must be shown:
   the planning status / done detail tells the page the model used, and make sure an escalated run says
   cloud. Change web code only if it does not already follow `used`.
 
-## Tests (`tests/test_fix67_local_fallback.py`), with stub local/cloud LLMs and a recording bridge
+## Tests (`tests/pytest/test_fix67_local_fallback.py`), with stub local/cloud LLMs and a recording bridge
 (copy the setup style of existing session tests that drive `AppSession.run_once`, e.g. the cloud-mode or
 `cloud_planner_ask` tests; search the tests folder for `cloud_planner_ask` and `planner_mode`):
 - local model returns invalid replies twice -> question asked -> Approve -> the cloud plans; egress has a

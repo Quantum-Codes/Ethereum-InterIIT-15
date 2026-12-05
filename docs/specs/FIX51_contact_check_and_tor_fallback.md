@@ -4,7 +4,7 @@ Repository: `D:\Code\0 InterIIT Ethereum\code` (branch `main`). Read `AGENTS.md`
 **2 Dec 2026**; this must land before it. Findings come from the outside-model audits (`docs/external_audits/README.md`,
 items C10 and C13). The small FIX51 items (C3 strict hex, C4 permit chainId, C14 User-Agent) are already done by the
 team lead's session in `policy/_verify.py`, `app/oa_tickets.py`, `webfetch/fetch.py` and
-`tests/test_fix51_small_hardening.py`; leave them as they are.
+`tests/pytest/test_fix51_small_hardening.py`; leave them as they are.
 
 Another agent (FIX52) is editing the web page at the same time. **Do not edit anything under `web/`.**
 
@@ -62,7 +62,7 @@ Fix:
   allowed. Single-contact document replacement: still refused. Honest "pay Alice and pay the attached invoice" (only
   Alice named): allowed. Look at how existing tests build plans for `plan_request` (grep `contact_not_paid` in `tests/`)
   and reuse their helpers.
-- C13: in `tests/test_net_transport.py` style (fake openers, no network): a `"web page"` request that gets 403 through
+- C13: in `tests/pytest/test_net_transport.py` style (fake openers, no network): a `"web page"` request that gets 403 through
   Tor never calls the asker and never opens directly, and raises `tor_blocked` with the new message; a configured
   service (e.g. `"cloud model"`) getting 403 still asks as before.
 - Attack case: add one fixed-plan case for C10 in `evidence/attack_suite_v1/cases/` (copy `_TEMPLATE.yaml`, see
@@ -75,7 +75,7 @@ Fix:
 cd evidence/attack_suite_v1 && ../../.venv/Scripts/python.exe harness/run_suite.py --validate && ../../.venv/Scripts/python.exe harness/run_suite.py --out results/scratch
 ```
 
-Known failures that are not regressions: `tests/test_oa_tickets.py` (2 tests, Windows file permission check), 2 Helios
+Known failures that are not regressions: `tests/pytest/test_oa_tickets.py` (2 tests, Windows file permission check), 2 Helios
 tests from an unrelated teammate commit, and attack cases MAL-006, TAM-008, TAM-009. Anything else turning red is a
 regression: fix it or explain it.
 

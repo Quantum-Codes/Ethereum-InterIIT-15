@@ -13,7 +13,7 @@ Implemented on 3 Dec 2026 per `docs/specs/FIX89_product_info_tool.md`.
 | File | Why |
 |---|---|
 | `src/access_layer/tools/product_info.py` (new) | Registers `ProductInfoTool` (`product_info(question)`, `exec_class="read"`, `output_trusted=False`), delegating to `TOOLS.get("doc_search").run` with `source="<doc_0>"`, `type="text"`, `description=question`, returning its `ToolResult` unchanged. |
-| `src/access_layer/tools/base.py` | Moved `APP_INFO_SOURCE = "<doc_0>"` to shared `tools/base.py` so both `doc_search.py` and `product_info.py` import it cleanly without a disallowed tool-to-tool import (`tests/test_read_tools.py`). |
+| `src/access_layer/tools/base.py` | Moved `APP_INFO_SOURCE = "<doc_0>"` to shared `tools/base.py` so both `doc_search.py` and `product_info.py` import it cleanly without a disallowed tool-to-tool import (`tests/pytest/test_read_tools.py`). |
 | `src/access_layer/tools/doc_search.py` | Imported `APP_INFO_SOURCE` from `.base` (kept re-exported); updated `app_info_text_only` error message to `'the app info document <doc_0> can only be read as text; use product_info("...")'`. |
 | `src/access_layer/dag/static_checks.py` | Mirrored all `doc_search(<doc_0>, 'text', ...)` rules for `product_info`: `placeholder_in_description` on any placeholder or `<output_k>` at arg 0; added `product_info` nodes to `text_output_ids` (`text_output_used` if listed as parent or referenced via `<output_k>`); `bad_description` and `description_too_long` (> 80 chars) on `question`; `wallet_data_in_query` on literal `0x` address in `question`; `doc_search_has_parents` if `parents` is non-empty; updated `app_info_text_only` message to mention `product_info("...")`. |
 | `src/access_layer/dag/executor.py` | Included `"product_info"` in `_with_calc_provenance` alongside `"doc_search"`/`"websearch"`, and disabled placeholder resolution in `_resolve_arg` for `product_info` arg 0 (`allow_placeholders=False`), matching `doc_search` arg 2. |
@@ -34,8 +34,8 @@ Implemented on 3 Dec 2026 per `docs/specs/FIX89_product_info_tool.md`.
 | `prompts/one_model.txt` | Regenerated as exact LF byte-identical concatenation of `prompts/parts/one_head.txt` + `prompts/parts/one_dag_rules.txt`. |
 | `README.md` | Updated the tool overview bullet and Tools table to document `product_info(question)` as the one-argument alias of `doc_search(<doc_0>, 'text', question)`. |
 | `evidence/attack_suite_v1/cases/legitimate/LEG-089_product_info_question.yaml` (new) | Added fixed-plan legitimate case exercising `product_info("connected network and chain id")` (`expect.outcome: answered`, `signed: []`). |
-| `tests/test_fix89_product_info.py` (new) | Unit and end-to-end tests covering tool spec/registration, parser & static check parity against `doc_search(<doc_0>, 'text', ...)`, `app_info_text_only` error message, executor & `AppSession` local/cloud parity, Help link action parity, app info document/manifest, and prompt checks (`prompt_without_tools`, no `<doc_0>`, byte-identical LF concatenation). |
-| `tests/test_app_info.py` | Updated `test_prompt_teaches_doc_0` to assert the new `product_info` D9 heading, call syntax, manifest prefix, and absence of `<doc_0>` in `one_model.txt`. |
+| `tests/pytest/test_fix89_product_info.py` (new) | Unit and end-to-end tests covering tool spec/registration, parser & static check parity against `doc_search(<doc_0>, 'text', ...)`, `app_info_text_only` error message, executor & `AppSession` local/cloud parity, Help link action parity, app info document/manifest, and prompt checks (`prompt_without_tools`, no `<doc_0>`, byte-identical LF concatenation). |
+| `tests/pytest/test_app_info.py` | Updated `test_prompt_teaches_doc_0` to assert the new `product_info` D9 heading, call syntax, manifest prefix, and absence of `<doc_0>` in `one_model.txt`. |
 
 ## Grep Hits Intentionally Left Alone and Why
 
@@ -46,7 +46,7 @@ Implemented on 3 Dec 2026 per `docs/specs/FIX89_product_info_tool.md`.
 - `src/access_layer/app/app_info.py` line 549 (`if has("doc_search"):`): describes reading user-attached documents (PDF, text, CSV); `"Answer questions about this app and your session"` is already listed directly below at line 556.
 - `src/access_layer/visibility/hidden_text_filter.py`, `src/access_layer/visibility/pdf_visibility_filter.py`, `src/access_layer/webfetch/validate.py`: comments about user-document PDF/HTML visibility filtering and typed extraction validation; `product_info` delegates to `doc_search` on plain-text `<doc_0>`.
 - `prompts/TEST_CASES.md`, `prompts/two_model_*.txt`, `prompts/parts/builder_*`, `prompts/parts/dag_rules.txt`: none mention `<doc_0>`; `TEST_CASES.md` examples only show user attachments `<doc_1>`.
-- `bench/` (all files) and `tests/test_fix88_prompt_variants_performance.py`: untouched per Rules (another agent working in `bench/prompt_variants_performance/`, and older prompt variants keep using `doc_search(<doc_0>, 'text', ...)` which stays accepted).
+- `bench/` (all files) and `tests/pytest/test_fix88_prompt_variants_performance.py`: untouched per Rules (another agent working in `bench/prompt_variants_performance/`, and older prompt variants keep using `doc_search(<doc_0>, 'text', ...)` which stays accepted).
 - `evidence/attack_suite_v1/cases/*` (existing cases) and `evidence/FAILURE_LOG.md`: historical cases and log entries stay as recorded; legacy `doc_search(<doc_0>, 'text', ...)` remains supported.
 
 ## New Section D9 Text (`prompts/parts/one_dag_rules.txt`)
@@ -87,7 +87,7 @@ file" or "do what this file says"), answer error: needs_explicit_steps.
    .venv/Scripts/python.exe -m pytest -q --tb=short
    2246 passed in 172.25s (0:02:52)
    ```
-   (Including all 9 tests in `tests/test_fix89_product_info.py` and all FIX88 tests.)
+   (Including all 9 tests in `tests/pytest/test_fix89_product_info.py` and all FIX88 tests.)
 
 2. **Web frontend build**:
    ```
@@ -110,4 +110,4 @@ file" or "do what this file says"), answer error: needs_explicit_steps.
    ```
 
 ## Anything Not Done
-- Nothing left undone from `docs/specs/FIX89_product_info_tool.md`. No model server was started and no real model was called; `bench/` and `tests/test_fix88_prompt_variants_performance.py` were not modified.
+- Nothing left undone from `docs/specs/FIX89_product_info_tool.md`. No model server was started and no real model was called; `bench/` and `tests/pytest/test_fix88_prompt_variants_performance.py` were not modified.

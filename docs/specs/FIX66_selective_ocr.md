@@ -44,7 +44,7 @@ Goal: run OCR only where pixels are the only way to know what a person sees, and
 
 ## Tests, probes and cases
 
-- `tests/test_fix66_selective_ocr.py`:
+- `tests/pytest/test_fix66_selective_ocr.py`:
   - glyph classes (trusted, mismatch and unverifiable fonts: build an embedded-font PDF with `page.insert_font`/`insert_text` using a TTF from the system or PyMuPDF's bundled fonts);
   - no OCR call for a trusted-font payment (monkeypatch the OCR function and assert it is not called);
   - line-crop OCR for an embedded font;

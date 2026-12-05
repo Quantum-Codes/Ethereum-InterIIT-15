@@ -89,7 +89,7 @@ and return plain text in the same shape the DuckDuckGo provider returns, so the 
     account; costs credits; if the key is missing or rejected the search refuses, it never falls back to
     another provider silently.
 
-## 6. Tests to write FIRST (part A: new `tests/test_fix41_search_providers.py`)
+## 6. Tests to write FIRST (part A: new `tests/pytest/test_fix41_search_providers.py`)
 
 1. Settings: valid options parse; unknown kind / extra field / duplicate id / bad default / http SearXNG
    on a non-loopback host / a key inside the JSON -> `bad_settings` or `key_in_settings_file`.
@@ -118,7 +118,7 @@ status and outcome.
 
 ## 8. Rules
 
-- Part A edits only `src/access_layer/**`, `tests/test_fix41_search_providers.py`, `examples/app_settings*.json`,
+- Part A edits only `src/access_layer/**`, `tests/pytest/test_fix41_search_providers.py`, `examples/app_settings*.json`,
   `README.md`, its report `docs/surfaced/FIX41_A.md`. Part B edits only `web/**` and `docs/surfaced/FIX41_B.md`.
 - NEVER write a real API key anywhere (tests use obviously fake values like `tvly-TEST`). No git, no
   installs, no network, no deleting files you did not create.

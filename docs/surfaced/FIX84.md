@@ -27,7 +27,7 @@
 
 ## Tests & Verification
 
-- Added `tests/test_fix84_fresh_machine.py` (8 tests: pinned `requirements.txt`, `requirements.lock.txt` parity, `web/package.json` `engines.node`, loopback connection-refused hint for `ConnectionRefusedError` / `URLError(WinError 10061)` / `URLError(ECONNREFUSED)`, remote connection-refused stays generic, FIX83 API-key message preserved).
+- Added `tests/pytest/test_fix84_fresh_machine.py` (8 tests: pinned `requirements.txt`, `requirements.lock.txt` parity, `web/package.json` `engines.node`, loopback connection-refused hint for `ConnectionRefusedError` / `URLError(WinError 10061)` / `URLError(ECONNREFUSED)`, remote connection-refused stays generic, FIX83 API-key message preserved).
 - **pytest:** `.venv\Scripts\python.exe -m pytest -q --tb=short` → **2,009 passed** in 220.77s.
 - **web build:** `npm --prefix web run build` (`tsc --noEmit && vite build`) → **passed** in 5.74s.
 - **attack suite validate:** `harness/run_suite.py --validate` → **195 cases loaded, 0 invalid**.

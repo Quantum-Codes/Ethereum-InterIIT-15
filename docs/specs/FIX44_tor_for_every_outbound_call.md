@@ -164,7 +164,7 @@ npm --prefix web run build
 cd evidence/attack_suite_v1 && python harness/run_suite.py --validate && python harness/run_suite.py --out results/scratch
 ```
 
-Known failures that are not regressions: `tests/test_oa_tickets.py` (2 tests, Windows file permission
+Known failures that are not regressions: `tests/pytest/test_oa_tickets.py` (2 tests, Windows file permission
 check) and attack cases MAL-006, TAM-008, TAM-009. Anything else turning red is a regression.
 
 ## Hand-test sheet (real Tor, after the automated checks pass)

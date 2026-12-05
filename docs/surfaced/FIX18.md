@@ -1,11 +1,11 @@
 # Surfaced Notes for FIX18: ENS Spender Support for Approvals and Permits
 
 ## 1. Test suite execution and failure resolution
-- Where: `docs/agent_logs/FIX18_failures_1.txt`, `src/access_layer/policy/summaries.py`, `tests/test_sign_tools.py`
-- Question: Orchestrator reported 2 test failures in `tests/test_integration.py` (`test_reference_dag_25_nodes_static_checks_and_all_four_paths`) and `tests/test_sign_tools.py` (`test_sign_tools_accepted_kinds_and_optional_slippage`).
+- Where: `docs/agent_logs/FIX18_failures_1.txt`, `src/access_layer/policy/summaries.py`, `tests/pytest/test_sign_tools.py`
+- Question: Orchestrator reported 2 test failures in `tests/pytest/test_integration.py` (`test_reference_dag_25_nodes_static_checks_and_all_four_paths`) and `tests/pytest/test_sign_tools.py` (`test_sign_tools_accepted_kinds_and_optional_slippage`).
 - What I did for now: 
   1. Fixed `src/access_layer/policy/summaries.py` so that ENS provenance classification as neutral calculated/resolved badge is scoped to approval spender arguments (`approve`, `permit`, `sign_permit2_permit`), preserving the untrusted classification for non-approval tools (`send` recipient in `test_integration.py`).
-  2. Updated `tests/test_sign_tools.py` accepted kinds assertion for `approve` and `permit` spenders to include `"output:ens_resolve"` per FIX18 spec.
+  2. Updated `tests/pytest/test_sign_tools.py` accepted kinds assertion for `approve` and `permit` spenders to include `"output:ens_resolve"` per FIX18 spec.
   3. Ran `.venv/Scripts/python.exe -m pytest -q --tb=short` directly; all 767 tests pass.
 - Options: Scoped approval spender classification (current) vs global change (breaks `send` untrusted recipient contract).
 - Risk if left as is: None; all tests in the full suite pass cleanly.
@@ -25,8 +25,8 @@
 - Risk if left as is: None; approvals are strictly blocked from auto-approval by Rule 1.
 
 ## 4. Example count in `test_front.py:test_one_model_prompt_examples_parse_and_check_dag`
-- Where: `prompts/parts/one_dag_rules.txt` and `tests/test_front.py`
+- Where: `prompts/parts/one_dag_rules.txt` and `tests/pytest/test_front.py`
 - Question: Spec 4 asks to "add or adjust one short example (`ens_resolve(<ens_1>)` feeding `permit`)". Existing `test_front.py` strictly asserted `assert [num for num, _, _ in matches] == [str(i) for i in range(1, 12)]`.
-- What I did for now: Added Example 12 to `prompts/parts/one_dag_rules.txt` (`ens_resolve(<ens_1>)` feeding `permit(<currency_1>, <output_1>, <amount_1>)`) and updated `tests/test_front.py` to assert `range(1, 13)`.
+- What I did for now: Added Example 12 to `prompts/parts/one_dag_rules.txt` (`ens_resolve(<ens_1>)` feeding `permit(<currency_1>, <output_1>, <amount_1>)`) and updated `tests/pytest/test_front.py` to assert `range(1, 13)`.
 - Options: (a) Add Example 12 and update test to `range(1, 13)` (current); (b) Replace/adjust an existing example (e.g. Example 6 or 9) instead of adding Example 12.
 - Risk if left as is: None; both `test_one_model_prompt_examples_parse_and_check_dag` and `test_fix3a_prompt_tool_table_matches_tool_specs_and_parts` pass cleanly with Example 12.

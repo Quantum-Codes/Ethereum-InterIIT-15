@@ -48,8 +48,8 @@ turns gas into an ETH fee (grep `eth_gasPrice`, `gas_price`, `estimate_first_tx_
 cd evidence/attack_suite_v1 && ../../.venv/Scripts/python.exe harness/run_suite.py --validate && ../../.venv/Scripts/python.exe harness/run_suite.py --out results/scratch
 ```
 
-Known failures that are not regressions: `tests/test_oa_tickets.py` (2 Windows file-mode tests), 2 Helios tests in
-`tests/test_local_timeout_and_helios_check.py`, attack cases MAL-006, TAM-008, TAM-009.
+Known failures that are not regressions: `tests/pytest/test_oa_tickets.py` (2 Windows file-mode tests), 2 Helios tests in
+`tests/pytest/test_local_timeout_and_helios_check.py`, attack cases MAL-006, TAM-008, TAM-009.
 
 ## Rules
 

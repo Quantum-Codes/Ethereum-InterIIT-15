@@ -35,12 +35,12 @@
   - `web/src/components/ApprovalCard.tsx`
   - `web/src/components/RunTimeline.tsx`
 - **New / Updated Tests**:
-  - `tests/test_fix46_human_outputs.py` (new, 17 test cases)
-  - `tests/test_fix39_messages.py` (updated expected message strings; all behaviour & privacy assertions preserved)
-  - `tests/test_fix40_show_flag.py` (updated expected message strings; all `show`-flag assertions preserved)
-  - `tests/test_app.py` (updated 2 exact-dict error assertions to include `friendly_message`)
+  - `tests/pytest/test_fix46_human_outputs.py` (new, 17 test cases)
+  - `tests/pytest/test_fix39_messages.py` (updated expected message strings; all behaviour & privacy assertions preserved)
+  - `tests/pytest/test_fix40_show_flag.py` (updated expected message strings; all `show`-flag assertions preserved)
+  - `tests/pytest/test_app.py` (updated 2 exact-dict error assertions to include `friendly_message`)
 
-## 3. Tests Added (`tests/test_fix46_human_outputs.py`)
+## 3. Tests Added (`tests/pytest/test_fix46_human_outputs.py`)
 
 - `test_display_name_lookup_precedence_and_exact_match`: contact name, own wallet, exchange label, Permit2, Universal Router, token symbol, run ENS, unknown → short address, case-insensitive exact match, and one-character-different address returning no name.
 - `test_display_name_precedence_contact_beats_wallet_and_contract`: verifies precedence order.
@@ -73,7 +73,7 @@
 
 1. **Pytest** (`.venv/Scripts/python.exe -m pytest -q --tb=short`):
    - `1286 passed, 2 failed` (up from `1269 passed, 2 failed` baseline; +17 new tests).
-   - The 2 failures are the known Windows file-permission checks in `tests/test_oa_tickets.py`. Zero regressions.
+   - The 2 failures are the known Windows file-permission checks in `tests/pytest/test_oa_tickets.py`. Zero regressions.
 2. **Web build** (`npm --prefix web run build`):
    - Passed (`tsc --noEmit && vite build`, `✓ built in 3.04s`).
 3. **Attack suite** (`run_suite.py --validate && run_suite.py --out results/scratch`):
@@ -83,5 +83,5 @@
 ## 6. Notes / Anything Not Done
 
 - `README.md` only described chat messages at a high level and did not quote old message strings, so no edits were needed there.
-- `ApprovalCard.tsx` kept the `"math node"` button text and `RunTimeline.tsx` kept `"You were asked:"` / `"You answered:"` because existing contract tests in `tests/test_bridge.py` assert on those exact strings.
+- `ApprovalCard.tsx` kept the `"math node"` button text and `RunTimeline.tsx` kept `"You were asked:"` / `"You answered:"` because existing contract tests in `tests/pytest/test_bridge.py` assert on those exact strings.
 - `examples/send_eth/policy.json` was not touched.

@@ -26,10 +26,10 @@
 
 ## Tests added and existing tests updated
 
-- **Added:** `tests/test_fix74_transport.py` (26 test cases, loopback fakes only) covering D-1 (openers, direct & redirected `ftp://`/`file://`/`data:` for `urlopen`, `HttpRpcClient`, `model_catalog`, `oa_tickets`, 0 direct FTP connects), D-2 (env proxy ignored on loopback + `_read_llama_context_size`), D-3 + E-1 (per-host circuits, cross-host redirect isolation, outside-run fresh circuits, `redeem_ticket_code`, `fetch_model_ticket_cost`), E-2 (constant `id=1`), D-6 (`is_loopback_host`, loopback/`*.localhost` redirects), D-5 (`kind="redirect"`), D-7 (`not_sent` route & DNS drop), and G-3 (`secret_scanner` scrubbing). Also re-ran `redteam_scratch/repro/D/d1_ftp_redirect_bypass.py`: 0 direct FTP connects across all 3 callers.
+- **Added:** `tests/pytest/test_fix74_transport.py` (26 test cases, loopback fakes only) covering D-1 (openers, direct & redirected `ftp://`/`file://`/`data:` for `urlopen`, `HttpRpcClient`, `model_catalog`, `oa_tickets`, 0 direct FTP connects), D-2 (env proxy ignored on loopback + `_read_llama_context_size`), D-3 + E-1 (per-host circuits, cross-host redirect isolation, outside-run fresh circuits, `redeem_ticket_code`, `fetch_model_ticket_cost`), E-2 (constant `id=1`), D-6 (`is_loopback_host`, loopback/`*.localhost` redirects), D-5 (`kind="redirect"`), D-7 (`not_sent` route & DNS drop), and G-3 (`secret_scanner` scrubbing). Also re-ran `redteam_scratch/repro/D/d1_ftp_redirect_bypass.py`: 0 direct FTP connects across all 3 callers.
 - **Updated existing tests (intentional behaviour changes):**
-  - `tests/test_net_transport.py::test_runs_and_keys_get_separate_circuits`: wrapped same-run calls in `t.run_scope(None, None)` (D-3 gives calls outside `run_scope` fresh circuits).
-  - `tests/test_tor_session.py::test_no_module_opens_connections_outside_the_network_layer`: removed `app/session.py` from `allowed` and updated `urllib.request.urlopen(` count assertion from `1` to `0` (D-2).
+  - `tests/pytest/test_net_transport.py::test_runs_and_keys_get_separate_circuits`: wrapped same-run calls in `t.run_scope(None, None)` (D-3 gives calls outside `run_scope` fresh circuits).
+  - `tests/pytest/test_tor_session.py::test_no_module_opens_connections_outside_the_network_layer`: removed `app/session.py` from `allowed` and updated `urllib.request.urlopen(` count assertion from `1` to `0` (D-2).
 
 ## Verification counts
 
@@ -39,4 +39,4 @@
 ## Not fixed / Files outside list
 
 - **Not fixed:** None — all assigned FIX74 items (D-1, D-2, D-3, D-5, D-6, D-7, E-1, E-2, G-3) are fixed.
-- **Files touched outside spec list:** Only the two existing tests listed above (`tests/test_net_transport.py`, `tests/test_tor_session.py`), whose assertions directly tested the pre-D-2/D-3 behaviour.
+- **Files touched outside spec list:** Only the two existing tests listed above (`tests/pytest/test_net_transport.py`, `tests/pytest/test_tor_session.py`), whose assertions directly tested the pre-D-2/D-3 behaviour.

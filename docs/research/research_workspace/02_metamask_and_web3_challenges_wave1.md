@@ -90,7 +90,7 @@ All stars and push dates are as of 2026-11-09 (GitHub search API). "Rel" is the 
 - URL: https://github.com/EngrIbadUllah/agent-wallet (verified). Stars 0; last push 2026-10-18; Python (Flask), HTML UI.
 - Solves: natural-language payments on Ethereum Sepolia, native coin only.
 - Security: an AI parser (Claude or regex fallback) emits a structured request. A deterministic `policy.py` returns BLOCK, CONFIRM or AUTO using per-tx limit, daily budget, trusted-contact allowlist, gas reserve and a kill switch. Keys stay in a local `.env`. The ledger is hash-chained. A built-in red-team simulator runs 6 attacks: prompt injection, wallet drain, malformed address, negative amount, zero-value trick and address poisoning.
-- Tests: seen (`tests/test_policy.py`, pytest). No CI seen.
+- Tests: seen (`tests/pytest/test_policy.py`, pytest). No CI seen.
 - Rel: **4** (small, but closest to the NL-to-tx plus red-team shape and local-first)
 
 **10. BlackHelio/agent-wallet**

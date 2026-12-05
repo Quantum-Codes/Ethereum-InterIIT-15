@@ -23,9 +23,9 @@ another commit (scan OCR), so this is FIX81.
   prompt's final `done`/`error` status (`STATUS_RECEIVED`) instead of discarding it. Python is unchanged.
 
 ## Tests
-- `tests/test_fix81_target_amount_lock_status.py`: prompt rule and Example 16 present in the loaded prompt; built prompt equals
+- `tests/pytest/test_fix81_target_amount_lock_status.py`: prompt rule and Example 16 present in the loaded prompt; built prompt equals
   its parts; LEG-R01 present; `bridge.ts` keeps and uses `lockedPromptId`.
-- `tests/test_front.py::test_one_model_prompt_examples_parse_and_check_dag`: expected example numbers 1–15 → 1–16 (the new
+- `tests/pytest/test_front.py::test_one_model_prompt_examples_parse_and_check_dag`: expected example numbers 1–15 → 1–16 (the new
   example is parsed and passes the static checks).
 
 ## Not done

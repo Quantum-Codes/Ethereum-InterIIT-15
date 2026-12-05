@@ -9,7 +9,7 @@ add if built. Last updated 15 Nov 2026.
 - **A headless run mode.** `AppSession` already takes its bridge, tagger, planner, model, RPC, document
   reader, fetcher and search as constructor arguments. The attack-suite package drives the real
   `AppSession` path with a scripted user in place of the page (same pattern as `_FakeAppBridge` in
-  `tests/test_app.py`). Nothing in `src/` has to change for that.
+  `tests/pytest/test_app.py`). Nothing in `src/` has to change for that.
 
 ## Todo
 

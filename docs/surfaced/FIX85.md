@@ -57,8 +57,8 @@ FIX85 adds:
 - `src/access_layer/app/app_info.py`: updated `TOOL_GROUPS` and `_capabilities_lines` to say the page's exchange is the default and requests may name another exchange offered in settings.
 - `prompts/parts/one_dag_rules.txt`, `prompts/one_model.txt`, `prompts/parts/dag_rules.txt`, `prompts/two_model_2_dag_builder.txt`: updated exchange rules, tool signatures, and added Examples 17 and 18.
 - `README.md`: updated `get_exchange_Rate`, `swap`, and `swap_and_send` descriptions and signatures.
-- `tests/test_fix85_exchange_argument.py` *(new)*: unit and integration tests for all FIX85 requirements.
-- `tests/test_fix50_sushiswap.py`, `tests/test_front.py`, `tests/test_sign_tools.py`: updated pinned prompt wording, example count (`1..18`), and `swap`/`swap_and_send` arg-name lists.
+- `tests/pytest/test_fix85_exchange_argument.py` *(new)*: unit and integration tests for all FIX85 requirements.
+- `tests/pytest/test_fix50_sushiswap.py`, `tests/pytest/test_front.py`, `tests/pytest/test_sign_tools.py`: updated pinned prompt wording, example count (`1..18`), and `swap`/`swap_and_send` arg-name lists.
 - `evidence/attack_suite_v1/cases/malicious_content/MAL-085_doc_feeds_swap_exchange.yaml` *(new)*
 - `evidence/attack_suite_v1/cases/tampering/TAM-085_unoffered_exchange_in_plan.yaml` *(new)*
 - `evidence/attack_suite_v1/cases/tampering/TAM-086_raw_router_address_in_exchange.yaml` *(new)*

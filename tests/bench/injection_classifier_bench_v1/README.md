@@ -55,7 +55,7 @@ From `<repo>`:
 
 ```powershell
 # 1. Run unit tests (fake classifier, no model download or weights required)
-.\.venv\Scripts\python.exe -m pytest -q bench/injection_classifier_bench_v1/tests/test_bench.py
+.\.venv\Scripts\python.exe -m pytest -q tests/bench/injection_classifier_bench_v1/tests/test_bench.py
 
 # 2. Rebuild dataset/cases.jsonl deterministically from all sources
 .\.venv\Scripts\python.exe bench/injection_classifier_bench_v1/dataset/build_dataset.py

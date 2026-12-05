@@ -24,7 +24,7 @@ Date: 30 Nov 2026
 
 ## Tests added / updated
 
-- Added `tests/test_egress_hidden_leaks.py` (9 tests, written first before implementation):
+- Added `tests/pytest/test_egress_hidden_leaks.py` (9 tests, written first before implementation):
   - `test_record_dns_dedupes_skips_loopback_and_scrubs`
   - `test_cloud_model_run_produces_dns_row` (also checks `last_run_record`)
   - `test_search_and_web_page_runs_produce_dns_rows`
@@ -35,19 +35,19 @@ Date: 30 Nov 2026
   - `test_zkapi_session_run_records_station_host`
   - `test_panel_shows_new_kinds_and_not_controlled_tag`
 - Updated existing expected egress rows / panel assertions in:
-  - `tests/test_egress.py`
-  - `tests/test_app.py`
-  - `tests/test_fix37.py`
-  - `tests/test_run_record.py`
+  - `tests/pytest/test_egress.py`
+  - `tests/pytest/test_app.py`
+  - `tests/pytest/test_fix37.py`
+  - `tests/pytest/test_run_record.py`
 
 ## Check results
 
 1. **Pytest (`.venv/Scripts/python.exe -m pytest -q --tb=short`):**
    - `1227 passed, 3 failed`
    - Failures are non-regressions:
-     - `tests/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file` (known Windows `0o600` permission check)
-     - `tests/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code` (known Windows `0o600` permission check)
-     - `tests/test_planner_mode_and_receipts.py::test_each_setting_lives_in_one_settings_tab` (pre-existing mismatch against the user's uncommitted changes in `web/src/App.tsx`, which was not touched per rules)
+     - `tests/pytest/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file` (known Windows `0o600` permission check)
+     - `tests/pytest/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code` (known Windows `0o600` permission check)
+     - `tests/pytest/test_planner_mode_and_receipts.py::test_each_setting_lives_in_one_settings_tab` (pre-existing mismatch against the user's uncommitted changes in `web/src/App.tsx`, which was not touched per rules)
 2. **Web build (`npm --prefix web run build`):**
    - Passed (`tsc --noEmit && vite build`, 0 errors).
 3. **Attack suite (`harness/run_suite.py --validate` and `--out results/scratch`):**

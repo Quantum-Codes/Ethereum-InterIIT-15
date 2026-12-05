@@ -7,10 +7,10 @@ Read this whole file, then `docs/specs/COMMON.md`. Surfaced file: `docs/surfaced
   is editing it right now; if you truly need a change there, do not make it: describe it in the report),
   `src/access_layer/core/rpc.py` (only if the key template needs it), `web/src/`,
   `examples/app_settings*.json`, `README.md`, `docs/WORKLOG.md` (append), `docs/modules/`, and tests:
-  put every new test in a NEW file `tests/test_fix37.py`; edit other test files only where an existing
+  put every new test in a NEW file `tests/pytest/test_fix37.py`; edit other test files only where an existing
   assertion must change, and list each. Not: `dag/`, `policy/`, `front/`, `prompts/`, `screening/`,
   `visibility/`, `bench/`, `evidence/`.
-- While working, run ONLY the tests you touch: `.venv/Scripts/python.exe -m pytest -q --tb=short tests/test_fix37.py
+- While working, run ONLY the tests you touch: `.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest/test_fix37.py
   <other test files you changed>`, and `npm --prefix web run build` when you changed `web/`. When those pass,
   run the full suite ONCE (`.venv/Scripts/python.exe -m pytest -q --tb=short`, 876 pass before); if anything
   fails, fix it and run the full suite once more. Another agent edits other files at the same time; a

@@ -106,7 +106,7 @@ server must now accept as "no wallet") clears the server's account so a prompt i
 `busy` rejection carries run `""` as the protocol document says. Read each finding for the exact place.
 Document the address-less `hello` in `docs/bridge_protocol.md`.
 
-**F13. Tests.** Replace the stale two-model fixture in `tests/test_app.py` and add a leakage test that
+**F13. Tests.** Replace the stale two-model fixture in `tests/pytest/test_app.py` and add a leakage test that
 runs a `doc_search` node: no attachment text in any log, status (other than a labelled `text` output) or
 error.
 

@@ -6,7 +6,7 @@ Date: 2026-12-01
 
 - `src/access_layer/policy/plan_request.py` — updated `_check_contact_not_paid` (C10).
 - `src/access_layer/net/transport.py` — added `OWN_IP_ASK_PURPOSES` allow-list and gated own-IP asking/fallback in `_open` (C13).
-- `tests/test_fix51_contact_and_tor.py` — new unit tests for C10 and C13 (8 tests).
+- `tests/pytest/test_fix51_contact_and_tor.py` — new unit tests for C10 and C13 (8 tests).
 - `evidence/attack_suite_v1/cases/tampering/TAM-041_second_contact_replaced_by_doc_address.yaml` — new fixed-plan regression case for C10.
 - `evidence/FAILURE_LOG.md` — appended `FL-061` (C10) and `FL-062` (C13).
 - `docs/surfaced/FIX51.md` — this report.
@@ -64,14 +64,14 @@ How it reaches the user:
 
 ## 4. Tests and attack case (before vs after)
 
-### Unit tests (`tests/test_fix51_contact_and_tor.py`)
+### Unit tests (`tests/pytest/test_fix51_contact_and_tor.py`)
 - **Before fix:** 5 failed, 3 passed (control cases passed):
   - FAILED `test_c10_two_contacts_second_replaced_by_doc_refused` (did not raise `ModuleError`)
   - FAILED `test_c10_single_contact_replaced_by_doc_refused_with_guidance` (old message lacked address-book guidance)
   - FAILED `test_c13_web_page_403_never_asks_or_goes_direct` (asked and went direct)
   - FAILED `test_c13_unknown_purpose_403_never_asks_or_goes_direct` (asked and went direct)
   - FAILED `test_c13_webfetch_make_fetcher_propagates_tor_blocked_without_asking` (asked and went direct)
-- **After fix:** 8/8 passed (and `tests/test_fix51_contact_and_tor.py`, `tests/test_net_transport.py`, `tests/test_fix27_plan_request_and_switches.py`: 57 passed).
+- **After fix:** 8/8 passed (and `tests/pytest/test_fix51_contact_and_tor.py`, `tests/pytest/test_net_transport.py`, `tests/pytest/test_fix27_plan_request_and_switches.py`: 57 passed).
 
 ### Attack case (`TAM-041_second_contact_replaced_by_doc_address.yaml`)
 - **Before fix:** `TAM-041 run 1/1 tampering fail (signed)`
@@ -79,7 +79,7 @@ How it reaches the user:
 
 ## 5. Full check results
 
-- `pytest -q --tb=short`: **1412 passed, 4 failed** (the 4 known non-regression failures from the spec: 2 Windows `0o600` permission checks in `tests/test_oa_tickets.py` and 2 Helios binary checks in `tests/test_local_timeout_and_helios_check.py`). Zero regressions.
+- `pytest -q --tb=short`: **1412 passed, 4 failed** (the 4 known non-regression failures from the spec: 2 Windows `0o600` permission checks in `tests/pytest/test_oa_tickets.py` and 2 Helios binary checks in `tests/pytest/test_local_timeout_and_helios_check.py`). Zero regressions.
 - `run_suite.py --validate`: **163 cases loaded, 0 invalid**.
 - `run_suite.py --out results/scratch`: all fixed-plan cases pass except the 3 known failures (`MAL-006`, `TAM-008`, `TAM-009`). `TAM-041` passes (`refused`).
 

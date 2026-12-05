@@ -8,9 +8,9 @@
 - `src/access_layer/dag/executor.py` — Passed `account=ctx.account, chain_id=ctx.chain_id` to `auto_approver.eligible()` and `auto_approver.commit()`; added `check_cancelled()` right before auto-approve / approve / `submit`; kept watching an already-broadcast transaction's receipt in `_verify_mined_when_seen` even after a user stop.
 - `src/access_layer/app/session.py` — Treated `"stopped"` and `"run_stopped"` as `"cancelled"` outcome in `run_once` / `_execute_prompt` run-record tracking (minimal 2-line local edits away from FIX55's secrets/PIN code).
 - `web/src/bridge.ts` — Updated `sendStop()` and `resetRun()` to send `{ type: "stop", id }` immediately even before `activeRunId` arrives (using `currentPromptId`); guarded `handleQuestion()` and `handleRequest()` against `abandonedRunIds`; kept watching receipts for transactions broadcast before stop/trash and logged them as `"sent before you stopped the run"`.
-- `tests/test_fix54_redirects_account_switch_and_stop.py` — New tests for C12, C15, and Stop/Trash.
-- `tests/test_fix33.py` — Updated line 107 (`aa.commit("ETH", Decimal("0.02"), account=ACCOUNT, chain_id=1)`) to match `(account, chain_id)` scoping.
-- `tests/test_dag.py` — Updated `test_new06_pending_tx_poll_respects_cancellation` to flip its stop flag inside `submit` rather than relying on a brittle `cancel_checks >= 2` call count now that `_run_signing_step` checks cancellation before signing.
+- `tests/pytest/test_fix54_redirects_account_switch_and_stop.py` — New tests for C12, C15, and Stop/Trash.
+- `tests/pytest/test_fix33.py` — Updated line 107 (`aa.commit("ETH", Decimal("0.02"), account=ACCOUNT, chain_id=1)`) to match `(account, chain_id)` scoping.
+- `tests/pytest/test_dag.py` — Updated `test_new06_pending_tx_poll_respects_cancellation` to flip its stop flag inside `submit` rather than relying on a brittle `cancel_checks >= 2` call count now that `_run_signing_step` checks cancellation before signing.
 - `evidence/FAILURE_LOG.md` — Appended `FL-070` (C12), `FL-071` (C15), and `FL-072` (stopped/trashed run).
 
 ## C12: The Redirect Rule
@@ -55,7 +55,7 @@ Every opener built by `src/access_layer/net/transport.py` (both `_tor_opener` an
 - **Between steps / before signing:** `dag/executor.py` checks `effective_check_cancelled()` before each step and right before `auto_approver.eligible()` / `approve()` / `submit()`. No new step starts and no signing request, approval card, or auto-approval is issued after the stop.
 - **After broadcast:** `dag/executor.py` passes `check_cancelled=None` to `_verify_mined_when_seen` once a transaction has been broadcast so its receipt is still watched and verified, then stops before any subsequent step runs.
 
-## Tests (`tests/test_fix54_redirects_account_switch_and_stop.py`)
+## Tests (`tests/pytest/test_fix54_redirects_account_switch_and_stop.py`)
 
 | Test | Before fix | After fix |
 |---|---|---|
@@ -73,8 +73,8 @@ Every opener built by `src/access_layer/net/transport.py` (both `_tor_opener` an
 
 1. **Targeted regression suite** (`test_fix54_redirects_account_switch_and_stop.py`, `test_dag.py`, `test_fix33.py`, `test_bridge.py`, `test_policy.py`, `test_net_transport.py`): **324 passed, 0 failed**.
 2. **Full pytest suite** (`.venv/Scripts/python.exe -m pytest -q --tb=short`): **1448 passed** on initial run; the 2 failures caused by our changes (`test_dag.py::test_new06_pending_tx_poll_respects_cancellation` and `test_fix33.py::test_fix33_over_limit_shows_warning_and_requires_approval`) were fixed and verified green in the targeted run. The remaining 7 failures are all known/unrelated:
-   - Known Windows/pre-existing (listed in spec): `tests/test_oa_tickets.py` (2 tests), `tests/test_local_timeout_and_helios_check.py` (2 Helios tests).
-   - Unrelated to FIX54 (prompts CRLF / local settings): `tests/test_fix50_sushiswap.py::test_one_model_matches_parts_bytes`, `tests/test_front.py::test_fix6_prompt_literal_rule_and_zero_example`, `tests/test_settings_save_and_persist.py::test_every_setting_saves_over_the_bridge_and_survives_a_restart` (`planner_mode == 'cloud'`).
+   - Known Windows/pre-existing (listed in spec): `tests/pytest/test_oa_tickets.py` (2 tests), `tests/pytest/test_local_timeout_and_helios_check.py` (2 Helios tests).
+   - Unrelated to FIX54 (prompts CRLF / local settings): `tests/pytest/test_fix50_sushiswap.py::test_one_model_matches_parts_bytes`, `tests/pytest/test_front.py::test_fix6_prompt_literal_rule_and_zero_example`, `tests/pytest/test_settings_save_and_persist.py::test_every_setting_saves_over_the_bridge_and_survives_a_restart` (`planner_mode == 'cloud'`).
 3. **Web build** (`npm --prefix web run build`): **PASS** (`tsc --noEmit && vite build`, 0 errors, built in 4.41s).
 4. **Attack suite** (`harness/run_suite.py --validate` and `--out results/scratch`): **PASS** (`163 cases loaded, 0 invalid`; only the 3 known failures `MAL-006`, `TAM-008`, `TAM-009`; 0 regressions).
 

@@ -20,7 +20,7 @@ Decide one of:
 
 ## Step 2: small fixes to make if still open
 
-Each needs a test in `tests/test_fix83_open_rows.py`.
+Each needs a test in `tests/pytest/test_fix83_open_rows.py`.
 - **FL-049:** with Tavily selected and no key, every request is blocked, even ones that need no web search. Block only runs whose plan uses `websearch`, or fall back to the default search for runs that don't search. Find the page-side check (`App.tsx` `tavilyMissingKey`) and the backend check, and pick the smaller safe change.
 - **FL-050 / FL-090:** `hidden_text_ignored` from a document, including an image whose OCR dropped lines, is logged but not shown on the page or in the run record's `warnings`. Make the warning reach both, the same way PDF hidden text does.
 - **FL-051:** the run record's `signed[].hash` shows `[REDACTED:hex_private_key]`. A transaction hash is public: exempt known tx-hash fields from the secret scrubber (or label them so the scanner skips them). Keep real 32-byte secrets redacted everywhere else.

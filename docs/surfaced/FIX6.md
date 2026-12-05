@@ -62,7 +62,7 @@
 - Conditions can now compare against any whole number (for example `<output_1> <= 0` on a balance), which only gates which branch runs.
 
 ## Prompt: where the zero example went
-- Where: `prompts/parts/one_dag_rules.txt`, `prompts/one_model.txt` (head + rules, bytes), `tests/test_front.py`.
+- Where: `prompts/parts/one_dag_rules.txt`, `prompts/one_model.txt` (head + rules, bytes), `tests/pytest/test_front.py`.
 - Question: the spec says the expiry example that used `math(<output_1> - <output_1>)` becomes a direct comparison with 0. No prompt
   example used that trick (Example 10 uses a user-typed `<number_1>`).
 - What I did for now: left Example 10 as it is and added Example 11 ("already expired", `<output_1> <= 0` / `> 0`). The examples test now
@@ -76,6 +76,6 @@
 - A quoted digit string such as `math('5' + '5')` is still turned into a literal by the parser and so is accepted as 5 (it was for 2..20 before).
 - `Decimal` arithmetic uses the default 28-digit context, so `10^30 * 10^30` is rounded, not exact. Not changed.
 - Division by a literal 0 already raised `division_by_zero` in `tools/math.py:evaluate`; no change. Tests cover `<amount_1> / 0`, `5 / 0`, `0 / 0`.
-- `tests/test_dag.py::test_check8_literals` used `/ 1000` as the "out of bound" example; it now uses `/ 1.5`.
+- `tests/pytest/test_dag.py::test_check8_literals` used `/ 1000` as the "out of bound" example; it now uses `/ 1.5`.
 - Not tested: a real local model against the new prompt; the web page (untouched).
 - `docs/CODE_DOCUMENTATION.html`, `docs/review/*`, older specs and surfaced files still mention 2..20 as history; not edited.

@@ -21,11 +21,11 @@
 - [App.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/App.tsx)
 - [styles.css](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/styles.css)
 - [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md)
-- [test_fix31.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix31.py)
-- [test_fix32.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix32.py) (new)
+- [test_fix31.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_fix31.py)
+- [test_fix32.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_fix32.py) (new)
 - [FIX32.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX32.md) (new)
 
-## Tests Added (`tests/test_fix32.py`)
+## Tests Added (`tests/pytest/test_fix32.py`)
 1. `test_fix32_settings_remote_local_and_api_key_redaction`
 2. `test_fix32_bridge_hello_and_rpc_verify_validation`
 3. `test_fix32_wallet_anvil_refuses_sepolia_rpc_before_helios`

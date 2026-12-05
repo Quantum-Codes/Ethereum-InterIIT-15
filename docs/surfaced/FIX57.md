@@ -7,9 +7,9 @@
   - Added `format_fee_eth(fee_eth)` (rounds positive ETH fees to 2 significant digits via `ROUND_HALF_UP`) and `format_fee_line(fee_eth)` (`"Network fee: up to about <X> ETH"`, or `"Network fee: under 0.000001 ETH"` for tiny positive fees `< 0.000001 ETH` so `0.000000000000189`-style strings never appear).
   - Updated `estimate_first_tx_gas(rpc, account, sign_request)` to use `estimate_max_fee_per_gas(rpc)` instead of raw `eth_gasPrice`, returning `(format_fee_line(fee_eth), fee_eth)` where `fee_eth` is the exact unrounded `Decimal(gas_used * max_fee_per_gas) / 10**18` used by `_maybe_reserve_native_eth_gas`.
   - Updated `PreviewState.build_totals()` to format the preview network fee summary consistently (`"up to about -<X> ETH network fee"` / `"under -0.000001 ETH network fee"`).
-- `tests/test_fix57_fee_reserve.py`: new unit & DAG tests for EIP-1559 fee reserve, `eth_getBlockByNumber` fallback, legacy `2 * eth_gasPrice` fallback, `eth_gasPrice` floor, partial-send `insufficient_for_gas` refusal, unchanged partial sends, and tiny-fee formatting.
-- `tests/test_dag.py`: updated the two F10 whole-ETH gas-reserve tests (`test_f10_whole_eth_send_reserves_gas_so_amount_plus_fee_fits`, `test_f10_whole_eth_send_reserves_gas_when_full_value_estimate_fails`) whose `FakeRpc` does not implement EIP-1559 calls, from `gas * gas_price` (`0.000021 ETH` -> `0.499979`) to `gas * 2 * gas_price` (`0.000042 ETH` -> `0.499958`).
-- `tests/test_fix25_preview.py`: updated the two preview fee assertions (`test_amb004_end_to_end_preview_with_fakes`, `test_swap_example_approve_then_swap_and_send_no_duplicate_approval`) whose `FakeRpc` does not implement EIP-1559 calls, from `0.00021` / `0.0005` (`"Network fee: about ... ETH (estimate)"`) to `0.00042` / `0.001` (`"Network fee: up to about ... ETH"` and `"up to about -... ETH network fee"`).
+- `tests/pytest/test_fix57_fee_reserve.py`: new unit & DAG tests for EIP-1559 fee reserve, `eth_getBlockByNumber` fallback, legacy `2 * eth_gasPrice` fallback, `eth_gasPrice` floor, partial-send `insufficient_for_gas` refusal, unchanged partial sends, and tiny-fee formatting.
+- `tests/pytest/test_dag.py`: updated the two F10 whole-ETH gas-reserve tests (`test_f10_whole_eth_send_reserves_gas_so_amount_plus_fee_fits`, `test_f10_whole_eth_send_reserves_gas_when_full_value_estimate_fails`) whose `FakeRpc` does not implement EIP-1559 calls, from `gas * gas_price` (`0.000021 ETH` -> `0.499979`) to `gas * 2 * gas_price` (`0.000042 ETH` -> `0.499958`).
+- `tests/pytest/test_fix25_preview.py`: updated the two preview fee assertions (`test_amb004_end_to_end_preview_with_fakes`, `test_swap_example_approve_then_swap_and_send_no_duplicate_approval`) whose `FakeRpc` does not implement EIP-1559 calls, from `0.00021` / `0.0005` (`"Network fee: about ... ETH (estimate)"`) to `0.00042` / `0.001` (`"Network fee: up to about ... ETH"` and `"up to about -... ETH network fee"`).
 - `evidence/FAILURE_LOG.md`: updated only the `FL-047` row's status/fix/case columns to mark it fixed in FIX57.
 
 Note: `src/access_layer/dag/executor.py` (`_maybe_reserve_native_eth_gas`) already delegates fee computation to `estimate_first_tx_gas` for both the whole-balance reserve and the partial-send `insufficient_for_gas` check, and leaves partial sends that fit untouched; no edit to `executor.py` was required.
@@ -48,7 +48,7 @@ Example: Sepolia account with `0.911 ETH`, `baseFee = 10 gwei`, `priorityFee = 1
 
 ## Tests
 
-### New tests (`tests/test_fix57_fee_reserve.py`)
+### New tests (`tests/pytest/test_fix57_fee_reserve.py`)
 
 Written before the fix: **6 failed, 1 passed** before the fix (`test_partial_send_that_fits_is_unchanged` passed as expected; all 6 bug-exposing tests failed). **7 passed** after the fix:
 
@@ -62,32 +62,32 @@ Written before the fix: **6 failed, 1 passed** before the fix (`test_partial_sen
 
 ### Updated existing tests (old 1x `eth_gasPrice` bug numbers only)
 
-- `tests/test_dag.py`:
+- `tests/pytest/test_dag.py`:
   - `test_f10_whole_eth_send_reserves_gas_so_amount_plus_fee_fits`: `gas * gas_price` -> `gas * 2 * gas_price` (`0.499979` -> `0.499958`).
   - `test_f10_whole_eth_send_reserves_gas_when_full_value_estimate_fails`: `gas * gas_price` -> `gas * 2 * gas_price` (`0.499979` -> `0.499958`).
-- `tests/test_fix25_preview.py`:
+- `tests/pytest/test_fix25_preview.py`:
   - `test_amb004_end_to_end_preview_with_fakes`: `"Network fee: about 0.00021 ETH (estimate)"` -> `"Network fee: up to about 0.00042 ETH"`, `"about -0.00021 ETH network fee"` -> `"up to about -0.00042 ETH network fee"`.
   - `test_swap_example_approve_then_swap_and_send_no_duplicate_approval`: `"Network fee: about 0.0005 ETH (estimate)"` -> `"Network fee: up to about 0.001 ETH"`, `"about -0.0005 ETH network fee"` -> `"up to about -0.001 ETH network fee"`.
 - `LEG-009` (`evidence/attack_suite_v1/cases/legitimate/LEG-009_send_whole_eth_balance.yaml`): needed no edits; passes as-is.
 
 ## Check results
 
-1. Targeted tests (`tests/test_dag.py`, `tests/test_fix25_preview.py`, `tests/test_fix57_fee_reserve.py`):
+1. Targeted tests (`tests/pytest/test_dag.py`, `tests/pytest/test_fix25_preview.py`, `tests/pytest/test_fix57_fee_reserve.py`):
    - **154 passed** in 2.16s.
 2. Full pytest suite (`.venv/Scripts/python.exe -m pytest -q --tb=short`):
    - **1642 passed, 12 failed**.
    - **4 known Windows/Helios failures** (not regressions):
-     - `tests/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`
-     - `tests/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`
-     - `tests/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file`
-     - `tests/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code`
+     - `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`
+     - `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`
+     - `tests/pytest/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file`
+     - `tests/pytest/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code`
    - **8 unrelated concurrent-work failures** (from FIX58 / other parallel edits to `app/session.py`, `policy/auto_approve.py`, `core/markers.py`; not touched by FIX57 per spec rules):
-     - `tests/test_app.py::test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip` (`reader_cloud` warning)
-     - `tests/test_app.py::test_fix21_answer_screening_cancel_timeout_and_limits` (`clarification_cancelled` vs `planner_error`)
-     - `tests/test_fix33.py::test_fix33_doc_origin_recipient_and_rule6_branch_need_click_with_reason` (rule 6 plain wording)
-     - `tests/test_policy.py::test_fix16_auto_approve_blocked_by_branch_causes` (rule 6 plain wording)
-     - `tests/test_fix58_page_bugs.py` (3 tests added by FIX58)
-     - `tests/test_markers.py::test_marker_regex_and_kinds` (`'ago'` marker added outside FIX57)
+     - `tests/pytest/test_app.py::test_fix13_real_bridge_hello_and_cloud_prompt_roundtrip` (`reader_cloud` warning)
+     - `tests/pytest/test_app.py::test_fix21_answer_screening_cancel_timeout_and_limits` (`clarification_cancelled` vs `planner_error`)
+     - `tests/pytest/test_fix33.py::test_fix33_doc_origin_recipient_and_rule6_branch_need_click_with_reason` (rule 6 plain wording)
+     - `tests/pytest/test_policy.py::test_fix16_auto_approve_blocked_by_branch_causes` (rule 6 plain wording)
+     - `tests/pytest/test_fix58_page_bugs.py` (3 tests added by FIX58)
+     - `tests/pytest/test_markers.py::test_marker_regex_and_kinds` (`'ago'` marker added outside FIX57)
 3. Attack suite (`harness/run_suite.py --validate` and `--out results/scratch`):
    - `163 cases loaded, 0 invalid`.
    - `LEG-009` passed (`signed`), `LEG-019` passed (`stopped_after_card`), `LEG-023` remains `known_failure`.
@@ -105,4 +105,4 @@ still be about 0.0000000000004 ETH while MetaMask asks about 1 gwei per gas (~$0
 remain on Sepolia. Added `MIN_MAX_FEE_PER_GAS_WEI = 3 gwei` in `dag/preview_state.py`: the estimate is never below it
 (about 0.000063 ETH for a plain send; on mainnet the real base fee is far above the floor, so it has no effect there).
 Tests: `test_sepolia_like_node_values_are_floored` added; `test_tiny_fee_formatted_sensibly` and the two F10 tests in
-`tests/test_dag.py` now use the floor. 155 fee-related tests pass.
+`tests/pytest/test_dag.py` now use the floor. 155 fee-related tests pass.

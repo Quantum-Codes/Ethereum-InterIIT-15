@@ -22,7 +22,7 @@ cd evidence/attack_suite_v1
 ```
 
 - **Current baseline (`7464b67` / Red Team Round 2):**
-  - `pytest`: **Pending post-merge rerun** (expected `2,274+` passed, `0` failed; `tests/conftest.py` includes `_isolated_in_memory_keyring` fixture).
+  - `pytest`: **Pending post-merge rerun** (expected `2,274+` passed, `0` failed; `tests/pytest/conftest.py` includes `_isolated_in_memory_keyring` fixture).
   - `npm --prefix web run build`: **PASS** (0 errors).
   - `attack_suite_v1`: **`210` runnable YAML cases** (`143` fixed-plan, `67` model; `57` tampering, `54` malicious_content, `48` legitimate, `23` extraction, `17` ambiguity, `11` conversation; `11` new `RT2-*` cases); `FAILURE_LOG.md` `FL-001`–`FL-150` (`FL-137`–`FL-150` open/documented P2 limits).
 

@@ -17,7 +17,7 @@
   - `src/access_layer/front/planner.py`: passes `<user>...</user>` (including `<paste>...</paste>`) straight through without stripping tags.
 
 ## Design choice: `_ORIGIN_ORDER` placement for `"paste"`
-- Where: `src/access_layer/policy/trust.py`, `tests/test_policy.py`.
+- Where: `src/access_layer/policy/trust.py`, `tests/pytest/test_policy.py`.
 - Question: Where should `"paste"` appear when `source_label` renders a value with combined origins (e.g. `{"user", "paste", "web", "chain"}`)?
 - What I did for now: Placed `"paste"` immediately after `"user"` (`("user", "paste", "address_book", "doc", "web", "ens", "chain")`), rendering `"pasted by you"` right after `"typed by you"`.
 - Options: Keep `"paste"` after `"user"`, or reorder relative to `"address_book"` if preferred.
@@ -38,19 +38,19 @@
 - Risk if left as is: If the same literal text parses as different placeholder types in different contexts (e.g. bare `10` -> `<number_1>` typed vs `10 USDC` -> `<amount_1>` pasted), they remain distinct placeholders with independent origins (`{"user"}` vs `{"paste"}`).
 
 ## Prompt example naming in `prompts/parts/one_head.txt`
-- Where: `prompts/parts/one_head.txt`, `prompts/one_model.txt`, `tests/test_front.py`.
+- Where: `prompts/parts/one_head.txt`, `prompts/one_model.txt`, `tests/pytest/test_front.py`.
 - Question: Should the new paste example use the numbered `Example 12.` heading or a separate heading in `one_head.txt`?
-- What I did for now: Added the paste rule and `Paste example:` in `prompts/parts/one_head.txt` (under `# INPUT`) and synced `prompts/one_model.txt` byte-for-byte with `one_head.txt + one_dag_rules.txt`. Existing `tests/test_front.py::test_one_model_prompt_examples_parse_and_check_dag` asserts `Example (\d+)\.` matches exactly `1..11`, so keeping `Paste example:` unnumbered avoids breaking that assertion.
-- Options: Keep `Paste example:` in `one_head.txt`, or move/renumber it as `Example 12.` and update `range(1, 12)` in `tests/test_front.py`.
+- What I did for now: Added the paste rule and `Paste example:` in `prompts/parts/one_head.txt` (under `# INPUT`) and synced `prompts/one_model.txt` byte-for-byte with `one_head.txt + one_dag_rules.txt`. Existing `tests/pytest/test_front.py::test_one_model_prompt_examples_parse_and_check_dag` asserts `Example (\d+)\.` matches exactly `1..11`, so keeping `Paste example:` unnumbered avoids breaking that assertion.
+- Options: Keep `Paste example:` in `one_head.txt`, or move/renumber it as `Example 12.` and update `range(1, 12)` in `tests/pytest/test_front.py`.
 - Risk if left as is: None; `test_one_model_prompt_examples_parse_and_check_dag` continues checking Examples 1–11 and `test_fix8a_prompt_test_cases_and_strip_tags_for_paste` checks the new rule, example, and `TEST_CASES.md` Case 9.
 
 ## FIX7A failure fixes in `tests/` (per `docs/specs/FIX7A_team_answers_python.md`)
-- Where: `tests/test_allowance_tools.py`, `tests/test_dag.py`, `tests/test_policy.py`, `tests/test_sign_tools.py`.
+- Where: `tests/pytest/test_allowance_tools.py`, `tests/pytest/test_dag.py`, `tests/pytest/test_policy.py`, `tests/pytest/test_sign_tools.py`.
 - What I fixed (all 4 were test bugs where implementation already matched `FIX7A_team_answers_python.md`):
-  1. `tests/test_allowance_tools.py`: wrapped `_erc20_allowance_rpc(5_000_000)` in `FakeRpc(...)` and passed `ctx(rpc=rpc_nz)` so `rpc_nz.calls` exists instead of inspecting a bare function object.
-  2. `tests/test_dag.py`: updated part 4 (`reset_status="0x0"`, `verify_receipt=True`) expectation from `rep4.cancel_reason == "tx_failed"` to `"reverted"` (matching `policy.receipt.verify_mined`).
-  3. `tests/test_policy.py`: defined `AAVE = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2"` (also updated `test_trust_source_labels` and `test_trust_from_dict_entry_all_origins` for `"paste"` origin).
-  4. `tests/test_sign_tools.py`: updated `approve(..., amount="0")` expectation to assert `ModuleError("tool.approve", "bad_amount")` per A4 ("`revoke_allowance` and a requested amount of zero are unaffected"; `TokenList.to_base_units` rejects `amount <= 0`), and tested `maybe_build_reset_approve_request(..., raw_target=0, ctx(rpc=None)) is None` directly.
+  1. `tests/pytest/test_allowance_tools.py`: wrapped `_erc20_allowance_rpc(5_000_000)` in `FakeRpc(...)` and passed `ctx(rpc=rpc_nz)` so `rpc_nz.calls` exists instead of inspecting a bare function object.
+  2. `tests/pytest/test_dag.py`: updated part 4 (`reset_status="0x0"`, `verify_receipt=True`) expectation from `rep4.cancel_reason == "tx_failed"` to `"reverted"` (matching `policy.receipt.verify_mined`).
+  3. `tests/pytest/test_policy.py`: defined `AAVE = "0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2"` (also updated `test_trust_source_labels` and `test_trust_from_dict_entry_all_origins` for `"paste"` origin).
+  4. `tests/pytest/test_sign_tools.py`: updated `approve(..., amount="0")` expectation to assert `ModuleError("tool.approve", "bad_amount")` per A4 ("`revoke_allowance` and a requested amount of zero are unaffected"; `TokenList.to_base_units` rejects `amount <= 0`), and tested `maybe_build_reset_approve_request(..., raw_target=0, ctx(rpc=None)) is None` directly.
 
 ## Not executed: Pytest suite
 - Where: Whole repository (`tests/`).

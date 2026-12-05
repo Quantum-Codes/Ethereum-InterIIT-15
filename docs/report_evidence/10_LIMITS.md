@@ -2,7 +2,7 @@ Refreshed 30 Nov 2026: updated test/attack-suite counts, FIX37-FIX47 status (zk-
 
 # Section 10 Evidence: Limits, Gaps, Hardcoded Bounds, and Known Weaknesses
 
-This document compiles every limitation, gap, unbuilt feature, hardcoded bound, and known weakness recorded across `code/`, `Findings for the final report.html`, `READ_FIRST.html`, `gap_check/`, and `code/bench/` as of **30 November 2026 (post-FIX47, `1,316` passing pytest tests with `2` known Windows POSIX `0o600` failures in `tests/test_oa_tickets.py`, page built cleanly, `159`-case attack suite; `code/docs/surfaced/FIX47.md:83-87`, `code/docs/SUBMISSION_REMAINING.md:4-6`)**.
+This document compiles every limitation, gap, unbuilt feature, hardcoded bound, and known weakness recorded across `code/`, `Findings for the final report.html`, `READ_FIRST.html`, `gap_check/`, and `code/bench/` as of **30 November 2026 (post-FIX47, `1,316` passing pytest tests/pytest with `2` known Windows POSIX `0o600` failures in `tests/pytest/test_oa_tickets.py`, page built cleanly, `159`-case attack suite; `code/docs/surfaced/FIX47.md:83-87`, `code/docs/SUBMISSION_REMAINING.md:4-6`)**.
 
 **Evidence tags used throughout:**
 - **`MEASURED`**: Observed in a benchmark or attack-suite result file (cited by file and row/line).
@@ -157,7 +157,7 @@ Per `code/docs/SUBMISSION_REMAINING.md:105-115` and `READ_FIRST.html:155-160, 18
 - `FIX24–27` flows: computed-amount rounding down (`FIX24`), `Preview only` runs (`FIX25`), shipped token caps (`FIX26`), `plan_request_check` (`FIX27`), positional attachment numbering after remove, and 180 s timeout path.
 - PDF hidden-text filtering and 30-page PDF cap, live `websearch`/`webfetch` HTML filtering, Cloud planner approval card & Cloud reader switch, multi-step `math node` popover, wallet timeout / `"Start over"` / late settlement `Notice` / rejection recovery, and `extractor_not_local` warning layout.
 
-*(Evidence status for all items in Section 6.2: **`MISSING`** live MetaMask hand-test verification, though covered by **`IN CODE`** automated unit/integration tests — **`1,316` passed, `2` failed** [known Windows POSIX `0o600` permission checks in `tests/test_oa_tickets.py`], `npm --prefix web run build` passing, and `159`-case attack suite with `83` pass, `7` `known_failure`, `3` fail [`MAL-006`, `TAM-008`, `TAM-009`], `66` skipped as of `FIX47`, `code/docs/surfaced/FIX47.md:85-87`.)*
+*(Evidence status for all items in Section 6.2: **`MISSING`** live MetaMask hand-test verification, though covered by **`IN CODE`** automated unit/integration tests — **`1,316` passed, `2` failed** [known Windows POSIX `0o600` permission checks in `tests/pytest/test_oa_tickets.py`], `npm --prefix web run build` passing, and `159`-case attack suite with `83` pass, `7` `known_failure`, `3` fail [`MAL-006`, `TAM-008`, `TAM-009`], `66` skipped as of `FIX47`, `code/docs/surfaced/FIX47.md:85-87`.)*
 
 ---
 

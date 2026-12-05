@@ -27,7 +27,7 @@
 | 5 | DuckDuckGo with Tor on | **PASS.** Results came back. The log shows "DuckDuckGo answered with a bot check; trying again on a new Tor circuit (2 of 4)", then the answer. |
 | 5 | SearXNG results | **PASS** (item 2). |
 | 5 | Settings model list | **PASS.** With Tor off, "20 models from the provider (live list for your key)". Tor was switched back on afterwards. |
-| 5 | pytest | **1 failed, 1708 passed** at `5a550e9`. The failure is `tests/test_planner_mode_and_receipts.py::test_each_setting_lives_in_one_settings_tab`: it looks for `renderSettingsPickers(["models", "reader"])` in `App.tsx`, which `8fe04f3` split into separate `["reader"]` and `["models"]` calls. This is a source-text test, not a behaviour change (FL-088). |
+| 5 | pytest | **1 failed, 1708 passed** at `5a550e9`. The failure is `tests/pytest/test_planner_mode_and_receipts.py::test_each_setting_lives_in_one_settings_tab`: it looks for `renderSettingsPickers(["models", "reader"])` in `App.tsx`, which `8fe04f3` split into separate `["reader"]` and `["models"]` calls. This is a source-text test, not a behaviour change (FL-088). |
 
 ## New failures
 

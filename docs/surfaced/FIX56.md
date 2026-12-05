@@ -2,7 +2,7 @@
 
 ## Cases that failed before
 
-Reproduced in `tests/test_fix56_bubble_names.py` (63 failures before fixes; 185/185 passing after):
+Reproduced in `tests/pytest/test_fix56_bubble_names.py` (63 failures before fixes; 185/185 passing after):
 
 | Tool | Party / value kind | Before | After |
 | --- | --- | --- | --- |
@@ -49,22 +49,22 @@ Reproduced in `tests/test_fix56_bubble_names.py` (63 failures before fixes; 185/
   - Added `_replace_chain_ids` for signing-step error bubbles (never applied to untrusted web/doc outputs).
 - `src/access_layer/app/session.py`
   - Updated the `DisplayNames.build(...)` call in `_build_done_detail` to pass `ens_by_address` collected from `entries` and `report.output_meta`. (No other lines in `session.py` were changed.)
-- `tests/test_fix56_bubble_names.py`
+- `tests/pytest/test_fix56_bubble_names.py`
   - Added 185 tests covering every signing tool branch (including `.reset` / `.approve` sub-steps), every answer branch (`get_bal`, `allowance`, `get_permit2_allowance`, `get_permit2_expiry_time`, `check_registry`, `math`, `list_approvals`), all party kinds (contact, built-in spenders by name, raw known contracts on mainnet/Sepolia/chain_id=None, ENS from entry and `ens_resolve` with pre-built `DisplayNames`, own wallet, unknown with provenance badges, off-by-one exact match), tokens (symbol, built-in contract address, custom Settings token), chain IDs, secret scrubbing, and untrusted text preservation.
 
 ## Test results
 
-- `.venv/Scripts/python.exe -m pytest -q --tb=short tests/test_fix56_bubble_names.py`: **185 passed**.
+- `.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest/test_fix56_bubble_names.py`: **185 passed**.
 - `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1635 passed, 7 failed**:
   - 4 known Windows-only failures listed in the spec:
-    - `tests/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`
-    - `tests/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`
-    - `tests/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file`
-    - `tests/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code`
+    - `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`
+    - `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`
+    - `tests/pytest/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file`
+    - `tests/pytest/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code`
   - 3 pre-existing unrelated failures (untouched files outside scope):
-    - `tests/test_fix50_sushiswap.py::test_one_model_matches_parts_bytes` (Windows CRLF vs LF byte diff in `prompts/`)
-    - `tests/test_front.py::test_fix6_prompt_literal_rule_and_zero_example` (same `prompts/` CRLF byte diff)
-    - `tests/test_settings_save_and_persist.py::test_every_setting_saves_over_the_bridge_and_survives_a_restart` (local `app_settings.json` has `planner_mode: "cloud"` instead of `"local"`)
+    - `tests/pytest/test_fix50_sushiswap.py::test_one_model_matches_parts_bytes` (Windows CRLF vs LF byte diff in `prompts/`)
+    - `tests/pytest/test_front.py::test_fix6_prompt_literal_rule_and_zero_example` (same `prompts/` CRLF byte diff)
+    - `tests/pytest/test_settings_save_and_persist.py::test_every_setting_saves_over_the_bridge_and_survives_a_restart` (local `app_settings.json` has `planner_mode: "cloud"` instead of `"local"`)
 - No existing test expectations needed updating.
 
 ## Anything not done

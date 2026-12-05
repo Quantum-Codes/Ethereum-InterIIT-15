@@ -8,7 +8,7 @@ Reviewed files:
 - `src/access_layer/policy/summaries.py`
 - `src/access_layer/policy/receipt.py`
 - `src/access_layer/policy/allowance.py`
-- `tests/test_policy.py`
+- `tests/pytest/test_policy.py`
 - `docs/specs/WP5_policy.md`, `docs/specs/COMMON.md`, `docs/surfaced/WP5.md`
 
 ---
@@ -25,8 +25,8 @@ Reviewed files:
 
 ### 2. `from_tool_result` and `AutoApprover.eligible` Rule 2 are mutually incompatible for `check_registry(<name_i>)`
 - Severity: high
-- Where: `src/access_layer/policy/trust.py:from_tool_result` (lines 100-103), `src/access_layer/policy/auto_approve.py:AutoApprover.eligible` (lines 62-63), and `tests/test_policy.py` (lines 94-98, 299-306)
-- What happens: `from_tool_result` unions `result.origins` with all input origins (`result_origins.union(*(inp.origins for inp in inputs))`). When `check_registry` resolves a user-supplied `<name_1>` (`origins={"user"}`), `from_tool_result` produces `origins=frozenset({"address_book", "user"})`. However, `AutoApprover.eligible` Rule 2 requires `to_val.origins == frozenset({"address_book"})`, rejecting `frozenset({"address_book", "user"})`. Although `tests/test_policy.py` explicitly asserts both behaviours in isolation (line 97 and line 300), WP5 did not surface in `docs/surfaced/WP5.md` that combining them prevents any `check_registry`-resolved contact from ever being auto-approved in a DAG.
+- Where: `src/access_layer/policy/trust.py:from_tool_result` (lines 100-103), `src/access_layer/policy/auto_approve.py:AutoApprover.eligible` (lines 62-63), and `tests/pytest/test_policy.py` (lines 94-98, 299-306)
+- What happens: `from_tool_result` unions `result.origins` with all input origins (`result_origins.union(*(inp.origins for inp in inputs))`). When `check_registry` resolves a user-supplied `<name_1>` (`origins={"user"}`), `from_tool_result` produces `origins=frozenset({"address_book", "user"})`. However, `AutoApprover.eligible` Rule 2 requires `to_val.origins == frozenset({"address_book"})`, rejecting `frozenset({"address_book", "user"})`. Although `tests/pytest/test_policy.py` explicitly asserts both behaviours in isolation (line 97 and line 300), WP5 did not surface in `docs/surfaced/WP5.md` that combining them prevents any `check_registry`-resolved contact from ever being auto-approved in a DAG.
 - Spec says: `WP5_policy.md`: "`from_tool_result(result, spec, inputs: list[Value]) -> Value`: origins = result.origins united with all input origins" and "2. the recipient `Value` has origins exactly `{"address_book"}` (a saved contact)".
 - Kind: spec mismatch
 - Suggested fix: Record this contradiction in `docs/surfaced/WP5.md` and update `AutoApprover.eligible` Rule 2 to accept `to_val.origins <= frozenset({"address_book", "user"})` when `"address_book" in to_val.origins`.
@@ -34,7 +34,7 @@ Reviewed files:
 ### 3. `from_dict_entry` marks mixed origins (e.g. `{"web", "address_book"}`) as `trusted=True` and `source_label` orders `"typed by you"` ahead of untrusted origins
 - Severity: medium
 - Where: `src/access_layer/policy/trust.py:from_dict_entry` (line 82) and `source_label` (lines 31, 115)
-- What happens: `from_dict_entry` sets `trusted=bool(origins & _TRUSTED_ORIGINS)`. If a `DictEntry` has mixed origins such as `{"web", "user"}` or `{"web", "address_book"}` (tested at `tests/test_policy.py:71`), it is marked `trusted=True`, suppressing `[UNTRUSTED]` in `summaries.summarize` and passing `AutoApprover` Rule 3. Additionally, `_ORIGIN_ORDER` places `"user"` first, so for any untrusted tool output whose input placeholder had `origins={"user"}` (such as `websearch(<url_1>, "address")` or `ens_resolve(<ens_1>)`), `source_label` returns `"typed by you, from a web page"` or `"typed by you, from an ENS lookup"`, leading with `"typed by you"` for a value fetched from the web or ENS. Neither point is surfaced in `docs/surfaced/WP5.md`.
+- What happens: `from_dict_entry` sets `trusted=bool(origins & _TRUSTED_ORIGINS)`. If a `DictEntry` has mixed origins such as `{"web", "user"}` or `{"web", "address_book"}` (tested at `tests/pytest/test_policy.py:71`), it is marked `trusted=True`, suppressing `[UNTRUSTED]` in `summaries.summarize` and passing `AutoApprover` Rule 3. Additionally, `_ORIGIN_ORDER` places `"user"` first, so for any untrusted tool output whose input placeholder had `origins={"user"}` (such as `websearch(<url_1>, "address")` or `ens_resolve(<ens_1>)`), `source_label` returns `"typed by you, from a web page"` or `"typed by you, from an ENS lookup"`, leading with `"typed by you"` for a value fetched from the web or ENS. Neither point is surfaced in `docs/surfaced/WP5.md`.
 - Spec says: `WP5_policy.md` `trust.py`: "`from_dict_entry(entry) -> Value`: trusted if origins contain `user` or `address_book`" and "`source_label(v: Value) -> str`: ... or a comma-joined combination, in a fixed order."
 - Kind: hidden decision
 - Suggested fix: Surface the mixed-origin trust rule and `_ORIGIN_ORDER` choice in `docs/surfaced/WP5.md`, and list untrusted origins (`web`, `doc`, `paste`, `ens`, `chain`) before `"user"` in `_ORIGIN_ORDER`.
@@ -82,4 +82,4 @@ Reviewed files:
 - **`current_allowance` and `approval_needed` (`allowance.py`)**: Queries `allowance(address,address)` (`0xdd62ed3e`), verifies `token_address` matches `ctx.tokens`, returns `None` when existing allowance covers the needed base-unit amount, and returns the exact human-unit swap amount (never unlimited) when allowance is insufficient.
 
 ## Not reviewed
-- **Live test execution (`pytest`)**: Shell commands are prohibited by the review brief, so `tests/test_policy.py` was verified by static inspection rather than running `pytest`.
+- **Live test execution (`pytest`)**: Shell commands are prohibited by the review brief, so `tests/pytest/test_policy.py` was verified by static inspection rather than running `pytest`.

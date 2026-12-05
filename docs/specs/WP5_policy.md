@@ -5,7 +5,7 @@ Read `docs/specs/COMMON.md` first. Surfaced file: `docs/surfaced/WP5.md`.
 ## Files you own
 - `src/access_layer/policy/` (new package): `__init__.py`, `trust.py`, `caps.py`, `auto_approve.py`,
   `summaries.py`, `receipt.py`, `allowance.py`
-- `tests/test_policy.py` (new)
+- `tests/pytest/test_policy.py` (new)
 
 This package is pure logic plus RPC reads through `ctx.rpc`. It does not import `dag/` or `bridge/`. The DAG
 executor (another work package, later) will call it. Design each function so it can be tested alone.

@@ -21,7 +21,7 @@
 
 ## Tests added
 
-- `tests/test_fix75_bridge_session.py` (13 tests):
+- `tests/pytest/test_fix75_bridge_session.py` (13 tests):
   - C-1: lock, page disconnect/reload, and wallet disconnect (`hello` null) in the `next_prompt()`–`begin_run()` gap; `request()` and `question()` refusal while PIN-locked.
   - C-2: `get_checked()` return values; keystore read error keeps `pin_configured=True`, refuses setup and login with the exact message, preserves the stored hash; definite absence still permits setup.
   - C-3: `request` payload carries `account`; source-contract test asserting `bridge.ts` checks `msg.account` case-insensitively before `sendTransaction` and `signTypedData`.

@@ -78,7 +78,7 @@ The planner reads its system prompt only from `prompts/one_model.txt`
    separately; do not add it to the product requirements).
 
 ## Tests
-- `tests/test_fix87_prompt_variant_bench.py`: `--system-prompt` makes the planner see the file's text (use a
+- `tests/pytest/test_fix87_prompt_variant_bench.py`: `--system-prompt` makes the planner see the file's text (use a
   fixed fake LLM that records the system message); results.json records the sha256; empty file refused;
   without the flag the planner still reads `prompts/one_model.txt`; `--model-cases-only` selects exactly the
   cases without `proposal.nodes`; the parts-folder variant joins byte-for-byte like `one_model.txt` (an empty

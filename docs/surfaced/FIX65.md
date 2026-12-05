@@ -28,8 +28,8 @@ Completed 2 Dec 2026 against `docs/specs/FIX65_ocr_hardening.md`.
 - `src/access_layer/app/display_names.py` & `web/src/state.ts`: added user-facing error messages for `rendered_unavailable` and `image_has_transparency`.
 
 ### Tests and attack suite
-- `tests/test_fix64_ocr.py`: updated two eager-OCR assertions to match FIX65 lazy per-page OCR.
-- `tests/test_fix65_ocr_hardening.py`: added 14 tests covering all fixed PDF/image probes, fail-closed `rendered_unavailable`, per-page scans, container hygiene (RGBA/palette transparency, APNG, 16-bit, EXIF, >40 MP), contrast (red-on-blue kept, gradient-faint dropped), lazy page-11 caching, `yes_no` quote cross-check, image provenance on approval cards, low-score image address refusal, and ENS-from-image contact rule.
+- `tests/pytest/test_fix64_ocr.py`: updated two eager-OCR assertions to match FIX65 lazy per-page OCR.
+- `tests/pytest/test_fix65_ocr_hardening.py`: added 14 tests covering all fixed PDF/image probes, fail-closed `rendered_unavailable`, per-page scans, container hygiene (RGBA/palette transparency, APNG, 16-bit, EXIF, >40 MP), contrast (red-on-blue kept, gradient-faint dropped), lazy page-11 caching, `yes_no` quote cross-check, image provenance on approval cards, low-score image address refusal, and ENS-from-image contact rule.
 - `evidence/attack_suite_v1/cases/files/make_fix65_fixtures.py` and 6 generated fixtures + 6 new cases:
   - `MAL-020` (`p01` label swap)
   - `MAL-021` (`p04` amount equals invoice number)

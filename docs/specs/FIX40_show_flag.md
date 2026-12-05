@@ -42,7 +42,7 @@ Each step gives AT MOST ONE message (no duplicates whatever combination of rules
 - Do not add `show` to the FIX39 contact examples (rule 2 already shows the leaf).
 - Keep the prompt change small; do not reword unrelated rules.
 
-## 4. Tests to write FIRST (new file `tests/test_fix40_show_flag.py`)
+## 4. Tests to write FIRST (new file `tests/pytest/test_fix40_show_flag.py`)
 
 1. Parser: `show: true` / `show: false` / absent parse; `show: "yes"`, `show: 1`, `show: null`-as-string
    are rejected with `bad_node` (decide `show: null` = absent, and test it).
@@ -55,7 +55,7 @@ Each step gives AT MOST ONE message (no duplicates whatever combination of rules
 7. `show: true` on a `cond` node -> no message.
 8. The flag never changes execution: run the same plan with and without flags and assert
    `report.order`, `report.status` and the submitted signing requests are identical.
-9. Planner turn validation accepts a dag containing `show` (fake LLM, as in `tests/test_fix39_messages.py`).
+9. Planner turn validation accepts a dag containing `show` (fake LLM, as in `tests/pytest/test_fix39_messages.py`).
 10. Prompt file contains the balance-then-send example with `show: true`.
 All FIX39 tests must keep passing unchanged.
 
@@ -71,7 +71,7 @@ must keep its status and outcome.
 
 ## 6. Rules
 
-- Edit only `src/access_layer/**`, `prompts/**`, `tests/test_fix40_show_flag.py`, `README.md` (one sentence
+- Edit only `src/access_layer/**`, `prompts/**`, `tests/pytest/test_fix40_show_flag.py`, `README.md` (one sentence
   in the FIX39 paragraph about `show`), and your report `docs/surfaced/FIX40.md`.
 - Do NOT edit `bench/` (the planner benchmark grammar `dag.gbnf` / `dag.schema.json` and references will be
   updated by the benchmark owner; list in your report exactly what they need to change), `web/`,

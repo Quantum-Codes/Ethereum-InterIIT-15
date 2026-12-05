@@ -10,16 +10,16 @@
 - Risk if left as is: An untrusted web page string returned via `websearch(..., "text")` can still enter `math` / `cond` nodes in a DAG, bypassing the display-only guarantee.
 
 ## 2. Existing codebase references 1-arg `websearch(question)` and blocks `output:websearch` from sign tools
-- Where: `README.md` (Tools table), `src/access_layer/core/contracts.py:ToolContext`, `src/access_layer/tools/send.py:SendTool.spec` (and `tests/test_dag.py:make_tools` / `test_check7_wallet_to_web`)
+- Where: `README.md` (Tools table), `src/access_layer/core/contracts.py:ToolContext`, `src/access_layer/tools/send.py:SendTool.spec` (and `tests/pytest/test_dag.py:make_tools` / `test_check7_wallet_to_web`)
 - Question:
-  1. `README.md` still describes `websearch(question)` with `ToolContext.web_search`, and `tests/test_dag.py` uses a 1-arg `Fake("websearch", ...)` and `websearch('price of <currency_1>')`. Any end-to-end test using real `TOOLS` with 1-arg `websearch` syntax will fail `arg_count`.
+  1. `README.md` still describes `websearch(question)` with `ToolContext.web_search`, and `tests/pytest/test_dag.py` uses a 1-arg `Fake("websearch", ...)` and `websearch('price of <currency_1>')`. Any end-to-end test using real `TOOLS` with 1-arg `websearch` syntax will fail `arg_count`.
   2. `ToolContext` still has legacy `web_search` alongside `fetch_url`, `search`, `extract`. Should legacy `web_search` be removed or kept?
   3. `SendTool.spec` (`to`) only accepts `["crypto_address", "output:check_registry", "output:ens_resolve"]` and (`amount`) only accepts `["amount", "output:math"]` — it does not accept `"output:websearch"` even for `type="address"` or `type="amount"`. Is `websearch(..., "address")` supposed to feed `send` directly, or must it remain disallowed from sign tools?
-- What I did for now: Implemented `websearch(source, type)` strictly using `ctx.fetch_url`, `ctx.search`, and `ctx.extract` (failing closed with `missing_context` even if `ctx.web_search` is populated), and left `README.md`, `contracts.py`, `send.py`, and `tests/test_dag.py` untouched.
+- What I did for now: Implemented `websearch(source, type)` strictly using `ctx.fetch_url`, `ctx.search`, and `ctx.extract` (failing closed with `missing_context` even if `ctx.web_search` is populated), and left `README.md`, `contracts.py`, `send.py`, and `tests/pytest/test_dag.py` untouched.
 - Options:
-  1. Update `README.md`, `tests/test_dag.py`, and remove legacy `ToolContext.web_search` once all callers migrate.
+  1. Update `README.md`, `tests/pytest/test_dag.py`, and remove legacy `ToolContext.web_search` once all callers migrate.
   2. Decide explicitly whether `output:websearch` (for `address`/`amount`) may feed `send`/`swap`/`approve` or should stay restricted to `math`/`cond`/display.
-- Risk if left as is: Docs and `tests/test_dag.py` drift from the real `WebSearchTool.spec`; callers setting only `ctx.web_search` will fail closed.
+- Risk if left as is: Docs and `tests/pytest/test_dag.py` drift from the real `WebSearchTool.spec`; callers setting only `ctx.web_search` will fail closed.
 
 ## 3. URL vs search-query routing when a question contains a colon
 - Where: `docs/specs/WP2_web.md` (Tool signature) and `src/access_layer/tools/websearch.py:WebSearchTool._classify_source`
@@ -82,10 +82,10 @@
 - Risk if left as is: Comma-formatted amounts on real web pages will be rejected with `not_in_page`; class-hidden or same-colour adversarial text in HTML will pass `visible_text`.
 
 ## 9. Tests and live network paths not executed (Rule 8)
-- Where: `tests/test_websearch.py`, `tests/test_read_tools.py`
+- Where: `tests/pytest/test_websearch.py`, `tests/pytest/test_read_tools.py`
 - Question: Shell execution is disallowed for this module agent (Rule 8), so `pytest` could not be run after writing the implementation and tests. Live network fetching and live `DuckDuckGoHtmlProvider` calls are also untested by design (Rule 6).
-- What I did for now: Verified all imports, types, signatures, and edge cases by inspection and wrote unit tests in `tests/test_websearch.py` using injected resolvers, openers, and saved sample HTML.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q` (and any integration checks for `tests/test_dag.py` if real `TOOLS` are tested).
+- What I did for now: Verified all imports, types, signatures, and edge cases by inspection and wrote unit tests in `tests/pytest/test_websearch.py` using injected resolvers, openers, and saved sample HTML.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q` (and any integration checks for `tests/pytest/test_dag.py` if real `TOOLS` are tested).
 - Risk if left as is: Any syntax, import, or assertion discrepancy will remain unverified until the orchestrator runs the test suite.
 
 ## 10. `validate.py` uppercase `0X` address prefix, ASCII digits, and `-` boundary
@@ -94,7 +94,7 @@
   1. `_ADDRESS_RE` requires lowercase `0x` (`^0x[0-9a-fA-F]{40}$`), consistent with `core/abi.py:check_address`, whereas the verbatim page-text regex uses `re.IGNORECASE`. If a page prints `0X...` and an extractor echoes `0X...` verbatim, `validate_answer` rejects it with `not_in_page` (whereas returning `0x...` passes).
   2. `_AMOUNT_RE` was tightened from `\d` to ASCII `[0-9]` so non-ASCII Unicode digits (e.g., Arabic-Indic `٢`) are rejected consistently with the `[0-9]` verbatim boundary checks.
   3. The `amount` verbatim regex (`(?<![0-9])(?<![0-9]\.)...`) does not reject a leading `-` in `page_text` (e.g., `"-50"` on the page would satisfy `"50"`).
-- What I did for now: Kept lowercase `0x` requirement in `_ADDRESS_RE`, enforced ASCII `[0-9]` across `_AMOUNT_RE` and the verbatim boundary regex, and added tests in `tests/test_websearch.py` (unexecuted per Rule 8).
+- What I did for now: Kept lowercase `0x` requirement in `_ADDRESS_RE`, enforced ASCII `[0-9]` across `_AMOUNT_RE` and the verbatim boundary regex, and added tests in `tests/pytest/test_websearch.py` (unexecuted per Rule 8).
 - Options:
   1. Keep lowercase `0x` and ASCII `[0-9]`; optionally add `(?<!-)` (if hyphenated ranges like `10-50` are not meant to match `50`) or normalize `0X` to `0x` only after verifying `core/abi.py` expectations.
   2. Accept `0[xX]` in `_ADDRESS_RE` and normalize to `0x` if extractors commonly preserve uppercase `0X`.
@@ -104,7 +104,7 @@
 
 ### 11. Trailing `.` and `,` punctuation after a validated amount (`F6`)
 - Where: `src/access_layer/webfetch/validate.py:validate_answer` (`amount` branch)
-- Question: F6 states an extracted amount must not match "after or before a digit, `.`, `,`, `-`, or a letter". When `.` or `,` immediately follows an amount WITHOUT a following word/digit character (e.g., sentence-ending `"rate 5."` in `tests/test_websearch.py` or `"Fee is 100, plus gas"`), should trailing sentence punctuation `.` and `,` be permitted or rejected?
+- Question: F6 states an extracted amount must not match "after or before a digit, `.`, `,`, `-`, or a letter". When `.` or `,` immediately follows an amount WITHOUT a following word/digit character (e.g., sentence-ending `"rate 5."` in `tests/pytest/test_websearch.py` or `"Fee is 100, plus gas"`), should trailing sentence punctuation `.` and `,` be permitted or rejected?
 - What I did for now: Rejected `[\w.,-]` before the amount (`(?<![\w.,-])`), rejected `[\w-]` after the amount, and rejected `.` or `,` after the amount only when followed by a word/digit character (`(?!\.\w)(?!,\w)`). This rejects `"500"` and `"1"` in `"1,500"`, `"000.50"` in `"1,000.50"`, `"20"` in `"ERC-20"`, `"50"` in `"-50"`, `"15"` in `"2024-01-15"`, and `"100"` in `"100USDC"` / `"100.000"`, while keeping `"5"` in `"rate 5."` and `"25"` in `"Fee: $25, paid."` passing.
 - Options:
   1. Keep `(?!\.\w)(?!,\w)` so trailing sentence punctuation does not break valid prose extractions.
@@ -130,17 +130,17 @@
 - Risk if left as is: A hung OS DNS query can still block up to the OS resolver timeout before Python regains control.
 
 ### 14. FIX1 tests not executed (Rule 8)
-- Where: `tests/test_websearch.py`
+- Where: `tests/pytest/test_websearch.py`
 - Question: Shell execution is disallowed for this agent (`COMMON.md` Rule 8 / `FIX1_review_bugs.md`), so `pytest` was not run after applying the FIX1 edits.
-- What I did for now: Added tests for F2, F9, F6, F10, and missing review cases (`bad_config`, `http_error`, `fetch_failed`, `Content-Length`, `fc00::/7`, `bad_backend_result`, end-to-end `text`, real-opener redirects, and proxy routing), and removed private helper imports from `tests/test_websearch.py`.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_websearch.py` (and the full suite once all parallel agents finish).
+- What I did for now: Added tests for F2, F9, F6, F10, and missing review cases (`bad_config`, `http_error`, `fetch_failed`, `Content-Length`, `fc00::/7`, `bad_backend_result`, end-to-end `text`, real-opener redirects, and proxy routing), and removed private helper imports from `tests/pytest/test_websearch.py`.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_websearch.py` (and the full suite once all parallel agents finish).
 - Risk if left as is: Any assertion or test-harness detail in the new tests remains unverified until the orchestrator runs `pytest`.
 
 ### 15. Redirect edge-case codes (`max_redirections`, missing `Location`, empty `Location`) and unexecuted fix test
-- Where: `src/access_layer/webfetch/fetch.py:_SafeRedirectHandler.http_error_302` and `tests/test_websearch.py:test_fetcher_blocks_unsafe_redirect_target`
+- Where: `src/access_layer/webfetch/fetch.py:_SafeRedirectHandler.http_error_302` and `tests/pytest/test_websearch.py:test_fetcher_blocks_unsafe_redirect_target`
 - Question:
   1. `WP2_web.md` requires non-`http`/`https` redirect targets to be refused as `bad_url` (which `urllib.request.HTTPRedirectHandler.http_error_302` previously converted into `HTTPError` -> `http_error` for schemes such as `file:`, `javascript:`, `data:`). It does not specify whether exceeding `max_redirections` (5) or a 3xx response with a missing `Location` header should keep `http_error` or use a dedicated code (e.g. `too_many_redirects`), nor whether an empty/whitespace-only `Location` header should be `bad_url` or `http_error`.
-  2. Shell execution is disallowed (Rule 8), so `tests/test_websearch.py` has not been re-run after this fix.
+  2. Shell execution is disallowed (Rule 8), so `tests/pytest/test_websearch.py` has not been re-run after this fix.
 - What I did for now: Overrode `http_error_302` (and aliased `http_error_301`, `http_error_303`, `http_error_307`, `http_error_308`) on `_SafeRedirectHandler` to reject any non-`http`/`https` scheme, malformed redirect URL, or empty/whitespace-only `Location`/`URI` with `ModuleError("webfetch.fetch", "bad_url", ...)` before `HTTPRedirectHandler.http_error_302` runs, while leaving `max_redirections` loops and missing-`Location` 3xx responses mapped to `http_error`.
 - Options:
   1. Keep `max_redirections` / missing-`Location` as `http_error` and empty/non-`http(s)` `Location` as `bad_url`.

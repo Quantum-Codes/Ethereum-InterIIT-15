@@ -6,13 +6,13 @@
 - `src/access_layer/app/messages.py`: Updated `build_messages` so `math` and non-signing `tool` steps produce an `"answer"` message when `status == "ok" and (sid not in used_nodes or node.show is True)`. Signing steps always emit one `"action"` message regardless of `show`, `cond` and `ask_user` steps never emit a message, and each step emits at most one message in `report.order`.
 - `prompts/one_model.txt` and `prompts/parts/one_head.txt`: Documented optional `show: true` in Shape 4's node format ("add `show: true` to a node whose value the user asked to see when that value is also used by a later step; omit it otherwise") and added the balance-then-send-half example with `show: true` on `get_bal`.
 - `README.md`: Added one sentence in the "Chat messages and answers" bullet noting intermediate reads or calculations marked `show: true`.
-- `tests/test_fix40_show_flag.py`: Added 10 tests covering parser validation, `get_bal(show: true) -> math -> send`, no-flag FIX39 parity, `show: false` on unused leaf and `send`, no duplicate messages, `show: true` on `cond`/`ask_user`, execution invariance, planner turn validation, and prompt contents.
+- `tests/pytest/test_fix40_show_flag.py`: Added 10 tests covering parser validation, `get_bal(show: true) -> math -> send`, no-flag FIX39 parity, `show: false` on unused leaf and `send`, no duplicate messages, `show: true` on `cond`/`ask_user`, execution invariance, planner turn validation, and prompt contents.
 
 ## Checks
 
 ### Pytest
 - Before FIX40: `982 passed in 21.11s`
-- After FIX40: `992 passed in 28.82s` (all 982 existing tests including `tests/test_fix39_messages.py` + 10 new tests in `tests/test_fix40_show_flag.py`)
+- After FIX40: `992 passed in 28.82s` (all 982 existing tests including `tests/pytest/test_fix39_messages.py` + 10 new tests in `tests/pytest/test_fix40_show_flag.py`)
 
 ### Web Build
 - `npm --prefix web run build`: succeeded (`✓ built in 2.50s`).

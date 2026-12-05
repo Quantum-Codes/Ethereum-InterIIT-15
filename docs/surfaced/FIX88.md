@@ -35,7 +35,7 @@ Built `bench/prompt_variants_performance/` to measure **planning quality** acros
 - `bench/prompt_variants_performance/variants/README.md`
 - `bench/prompt_variants_performance/README.md`
 - `bench/prompt_variants_performance/ORCHESTRATOR_PROMPT.md`
-- `tests/test_fix88_prompt_variants_performance.py`
+- `tests/pytest/test_fix88_prompt_variants_performance.py`
 - `docs/surfaced/FIX88.md`
 
 ## Dataset Changes from `planner_bench_v3_2_dry`
@@ -111,7 +111,7 @@ Wrote ...\scratchpad\fix88\prompt_variants_performance.zip: 145 files, 687,813 b
 
 ## Test Results
 
-- Targeted suite: `.venv/Scripts/python.exe -m pytest -q --tb=short tests/test_fix88_prompt_variants_performance.py` -> **10 passed in 2.42s**.
+- Targeted suite: `.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest/test_fix88_prompt_variants_performance.py` -> **10 passed in 2.42s**.
 - Full repository suite: `.venv/Scripts/python.exe -m pytest -q --tb=short` -> **2237 passed in 145.83s (0:02:25)**.
 
 ## Not Done / Notes

@@ -45,7 +45,7 @@ with GitHub Desktop).
 
 - New: `src/access_layer/net/__init__.py`, `src/access_layer/net/transport.py`,
   `web/src/components/NetworkPanel.tsx`, `docs/failure_analysis.md`, `docs/surfaced/FIX44.md`,
-  `tests/fake_socks.py`, `tests/test_net_transport.py`, `tests/test_tor_session.py`.
+  `tests/pytest/fake_socks.py`, `tests/pytest/test_net_transport.py`, `tests/pytest/test_tor_session.py`.
 - Call sites: `front/llm.py`, `app/model_catalog.py`, `core/rpc.py`, `app/oa_tickets.py`,
   `webfetch/fetch.py`, `webfetch/search.py`.
 - App: `app/session.py` (settings `network`, start-up Tor check, per-run circuit and own-IP question,
@@ -57,13 +57,13 @@ with GitHub Desktop).
 
 ## Tests added (33)
 
-- `tests/test_net_transport.py` (22): Tor by hostname with no direct connect and no local DNS (socket and
+- `tests/pytest/test_net_transport.py` (22): Tor by hostname with no direct connect and no local DNS (socket and
   getaddrinfo patched to fail), every path at once (cloud model, model list, zkAPI station, RPC, DuckDuckGo,
   page fetch, search API), loopback stays direct, Tor down -> `tor_unavailable`, ordinary HTTP errors pass
   through with their body, block -> new circuit -> ask -> yes/no, nothing remembered, "never" and no-run do
   not ask, run and key isolation, direct mode, caller handlers cannot bypass Tor, settings validation and
   default, local names refused without DNS.
-- `tests/test_tor_session.py` (11): a whole run whose cloud model is blocked (question text and buttons, yes
+- `tests/pytest/test_tor_session.py` (11): a whole run whose cloud model is blocked (question text and buttons, yes
   -> one own-IP request with `route: "own_ip"`, no -> `tor_blocked`, "never" -> no question), Helios
   ask/refuse (4 cases), network settings load/save/page payload and bad values, egress route stamping,
   the grep guard (no `urlopen`/`build_opener`/`HTTP(S)Connection`/`create_connection` outside the transport,

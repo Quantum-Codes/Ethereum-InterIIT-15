@@ -18,7 +18,7 @@ Your files: `web/src/components/RunTimeline.tsx`, `web/src/App.tsx` (only to pas
 2. Python: add `self._check_cancelled(run_id)` immediately after `check_rpc_chain_id(rpc)` returns (before attachment
    extraction, ENS resolution and anything else that touches the network), so a stopped run ends as soon as that call
    returns. Do not change timeouts or Tor retry logic.
-3. Tests in `tests/test_fix82_stop_feedback.py`: a Python test that a run whose stop arrives while `check_rpc_chain_id` is
+3. Tests in `tests/pytest/test_fix82_stop_feedback.py`: a Python test that a run whose stop arrives while `check_rpc_chain_id` is
    running (fake RPC that sets the cancel reason during `eth_chainId`) ends `stopped` without calling ENS, the planner or
    any later network call; a source-contract test that `RunTimeline.tsx` reads `stopRequested` and renders "Stopping".
 

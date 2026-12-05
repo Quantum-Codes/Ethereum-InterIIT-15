@@ -17,8 +17,8 @@ All four follow-ups from `FIX_REVIEW.md` / `docs/specs/FIX79_review_followups.md
   - `EgressRecorder.__init__`, `note_tx_hash`, `_is_exempt_hex64`, `_scrub`, `record_wallet_broadcast` — exempted `/tx/`, `/block/`, `/address/` URL segments and known run tx hashes from `hex_private_key` redaction.
 
 ## Tests added and edited
-- Added `tests/test_fix79_review_followups.py` (24 test cases covering all four items).
-- **Edited existing test (outside spec file list)**: `tests/test_fix72_unicode_bidi.py` (`test_b4_var_and_calc_hiding_or_color_marked_unresolved_and_propagated`) — split the three unresolvable colour/font-size cases (`color:var(--fg)`, `background-color:var(--bg)`, `font-size:calc(1px - 1px)`) out of the subtree-drop assertion to match the intentional FIX79 item 3 behaviour (they still assert `unresolved_count > 0` and `"unresolved_css" in flags`; all five hiding/layout cases still assert `"SECRET" not in res.text`).
+- Added `tests/pytest/test_fix79_review_followups.py` (24 test cases covering all four items).
+- **Edited existing test (outside spec file list)**: `tests/pytest/test_fix72_unicode_bidi.py` (`test_b4_var_and_calc_hiding_or_color_marked_unresolved_and_propagated`) — split the three unresolvable colour/font-size cases (`color:var(--fg)`, `background-color:var(--bg)`, `font-size:calc(1px - 1px)`) out of the subtree-drop assertion to match the intentional FIX79 item 3 behaviour (they still assert `unresolved_count > 0` and `"unresolved_css" in flags`; all five hiding/layout cases still assert `"SECRET" not in res.text`).
 
 ## Verification
 - `pytest -q --tb=short -p no:cacheprovider`: **1982 passed, 0 failed**.

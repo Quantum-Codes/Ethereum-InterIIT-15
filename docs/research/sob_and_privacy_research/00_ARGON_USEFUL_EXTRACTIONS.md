@@ -191,7 +191,7 @@ Analyzing how top Summer of Bitcoin fellows (Anshuman, Abhay Gupta, Khushvendra 
   ```yaml
   test_id: "TC-02-IDOR-PLACEHOLDER-SHIFT"
   threat_category: "Cross-Boundary Provenance Laundering"
-  reproduction_command: "pytest tests/test_attack_suite.py -k test_tc02_placeholder_shift -v"
+  reproduction_command: "pytest tests/pytest/test_attack_suite.py -k test_tc02_placeholder_shift -v"
   input_fixture: "fixtures/attacks/tc02_idor_placeholder.json"
   intercepted_at_module: "Module 7 (Provenance-Intent Checker)"
   deterministic_error_code: "ERR_TAINTED_RECIPIENT_PLACEHOLDER"

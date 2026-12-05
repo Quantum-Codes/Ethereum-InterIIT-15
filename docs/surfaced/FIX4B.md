@@ -7,6 +7,6 @@
    - If the raw pasted text is non-empty (e.g. only spaces or invisible characters) and cleans down to `""`, the paste is treated as empty and ignored without opening the dialog.
    - For the 4,000-character check, the composer checks the resulting length after replacing the saved selection (`text.length - (selectionEnd - selectionStart) + cleaned.length > 4000`).
 
-3. **Python bridge contract test (`tests/test_bridge.py::test_web_page_csp_and_contract`)**: Not edited by FIX4B (outside owned files). Note that line 752 currently checks for `"paste"` in `web/src/` and will need updating by FIX4A alongside the Python-side removal of `"paste"` attachments.
+3. **Python bridge contract test (`tests/pytest/test_bridge.py::test_web_page_csp_and_contract`)**: Not edited by FIX4B (outside owned files). Note that line 752 currently checks for `"paste"` in `web/src/` and will need updating by FIX4A alongside the Python-side removal of `"paste"` attachments.
 
 4. **Build verification**: `npm run build` (`tsc --noEmit && vite build`) could not be run in this package (no shell execution permitted); orchestrator verification is needed.

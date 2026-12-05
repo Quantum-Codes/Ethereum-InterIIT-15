@@ -12,7 +12,7 @@
 ## Removal of `examples/app_settings.local.json` without a delete/shell tool
 - Where: `examples/app_settings.local.json`
 - Question: Can `examples/app_settings.local.json` be deleted from disk and git now that `examples/app_settings.json` is local-only and cloud config lives in `examples/app_settings.cloud.json`?
-- What I did for now: Updated `examples/app_settings.json` to the local-only configuration, created `examples/app_settings.cloud.json` with the previous `cloud_llm` configuration, and removed all references to `examples/app_settings.local.json` from `README.md`, `docs/modules/app.md`, and `tests/test_app.py`. Because shell commands are forbidden and no file-deletion tool is available here, `examples/app_settings.local.json` still exists on disk.
+- What I did for now: Updated `examples/app_settings.json` to the local-only configuration, created `examples/app_settings.cloud.json` with the previous `cloud_llm` configuration, and removed all references to `examples/app_settings.local.json` from `README.md`, `docs/modules/app.md`, and `tests/pytest/test_app.py`. Because shell commands are forbidden and no file-deletion tool is available here, `examples/app_settings.local.json` still exists on disk.
 - Options:
   1. Run `git rm examples/app_settings.local.json` in the orchestrator cleanup step (Recommended).
   2. Delete the file manually before committing.

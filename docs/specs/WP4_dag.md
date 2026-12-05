@@ -7,7 +7,7 @@ tool), `src/access_layer/bridge/adapter.py`, `src/access_layer/core/contracts.py
 ## Files you own
 - `src/access_layer/dag/parser.py`, `static_checks.py`, `scheduler.py`, `executor.py`, `__init__.py`
 - `src/access_layer/dag/preflight.py` (new)
-- `tests/test_dag.py`, `tests/test_integration.py`
+- `tests/pytest/test_dag.py`, `tests/pytest/test_integration.py`
 
 Not yours: `dag/models.py`, `core/`, `tools/`, `policy/`, `bridge/`. Surface anything you need changed there.
 

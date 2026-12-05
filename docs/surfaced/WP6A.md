@@ -61,7 +61,7 @@
 
 ## 7. `strip_tags` placement and pre-existing delimiter-tag edge cases
 - Where: `src/access_layer/webfetch/validate.py:strip_tags`, `src/access_layer/tools/websearch.py`, `src/access_layer/tools/doc_search.py`
-- Question: `tests/test_read_tools.py:test_helpers_in_base_and_no_disallowed_tool_imports` prohibits `doc_search.py` from importing `websearch.py`, and WP6A does not own `tools/base.py` or `webfetch/__init__.py`. Also note `strip_tags` itself (reused as-is) still does not strip delimiter tags with attributes (`<doc id=1>`), `< /doc>`, or `<doc/>`.
+- Question: `tests/pytest/test_read_tools.py:test_helpers_in_base_and_no_disallowed_tool_imports` prohibits `doc_search.py` from importing `websearch.py`, and WP6A does not own `tools/base.py` or `webfetch/__init__.py`. Also note `strip_tags` itself (reused as-is) still does not strip delimiter tags with attributes (`<doc id=1>`), `< /doc>`, or `<doc/>`.
 - What I did for now: Moved `strip_tags` (and `_TAG`) into `src/access_layer/webfetch/validate.py` and imported it into both `tools/websearch.py` (keeping `websearch.strip_tags` working) and `tools/doc_search.py`.
 - Options: Re-export `strip_tags` in `webfetch/__init__.py` or `tools/base.py`, and harden `_TAG` if malformed/attributed tags should also be stripped.
 - Risk if left as is: Attributed or malformed delimiter tags (`<doc x=1>`) in attachments or pages survive `strip_tags` before reaching `ctx.extract`.
@@ -84,8 +84,8 @@
 - Risk if left as is: `doc_search` DAG nodes cannot yet pass `output:doc_search:<type>` static checks, `doc_search(..., "text")` is not statically blocked from downstream nodes, and a `<crypto_address_i>` placeholder in `websearch`'s `description` is rejected only at runtime.
 
 ## 10. Tests not executed (Rule 8)
-- Where: `tests/test_doc_search.py`, `tests/test_websearch.py`
+- Where: `tests/pytest/test_doc_search.py`, `tests/pytest/test_websearch.py`
 - Question: Shell execution is disallowed for this agent (`COMMON.md` Rule 8 and task prompt), so `pytest` could not be run after making edits.
 - What I did for now: Verified all imports, types, `ToolSpec` definitions, error codes, and `test_helpers_in_base_and_no_disallowed_tool_imports` AST rules by inspection, and wrote unit tests using `TokenList` and plain callables (no network, no model).
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_doc_search.py tests/test_websearch.py tests/test_read_tools.py`.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_doc_search.py tests/pytest/test_websearch.py tests/pytest/test_read_tools.py`.
 - Risk if left as is: Runtime behaviour remains unverified by test execution until the orchestrator runs `pytest`.

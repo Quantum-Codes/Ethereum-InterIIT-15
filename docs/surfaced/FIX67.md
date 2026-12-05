@@ -26,7 +26,7 @@ Changes made:
    - Updated line 223 (`planner_mode` description) so it states that Local mode asks Approve / Deny before switching to the cloud when the local model fails or is not running.
 
 5. **Tests**
-   - Added `tests/test_fix67_local_fallback.py` (11 test cases) covering:
+   - Added `tests/pytest/test_fix67_local_fallback.py` (11 test cases) covering:
      - `plan_failed` -> asks -> Approve -> cloud plans, planning status reports `"model": "cloud"`, egress records 2 local calls + 1 `cloud_model` record (`purpose: "planning"`, cloud host, masked request), and run record captures it;
      - `plan_failed` -> asks -> Deny -> no cloud record, `cloud_declined` with the new `"or rephrase it"` message;
      - `local_unreachable` (`front.llm` `request_failed`) -> asks with `"not running"` wording -> Approve -> cloud plans;
@@ -36,7 +36,7 @@ Changes made:
      - model-returned `action: error` (`ambiguous_prompt`, `unknown_contact`, `unsupported_action`) -> no cloud question, no cloud call;
      - Cloud mode unchanged (no question, cloud plans);
      - cloud call failure (`http_error`) after Approve -> attempted cloud call is still recorded in both `detail["egress"]` and `session.last_run_record["external"]["egress"]`.
-   - Updated `tests/test_planner_mode_and_receipts.py` (`test_local_mode_does_not_switch_to_the_cloud_when_local_fails` -> `test_local_mode_asks_and_switches_to_the_cloud_when_local_fails`) which previously pinned `fallback_to_cloud=False`.
+   - Updated `tests/pytest/test_planner_mode_and_receipts.py` (`test_local_mode_does_not_switch_to_the_cloud_when_local_fails` -> `test_local_mode_asks_and_switches_to_the_cloud_when_local_fails`) which previously pinned `fallback_to_cloud=False`.
 
 ## Egress on this path ("What left this computer" — before and after)
 
@@ -64,10 +64,10 @@ Per Rules, `docs/report_evidence/` was not modified. The following lines need up
 
 - **Web build** (`npm --prefix web run build`): **PASSED** (`tsc --noEmit && vite build`, built in 3.09s).
 - **Full pytest suite** (`.venv/Scripts/python.exe -m pytest -q --tb=short`): **2018 passed, 2 failed** (146.19s).
-  - All 11 new tests in `tests/test_fix67_local_fallback.py` and all tests in `tests/test_planner_mode_and_receipts.py` passed.
+  - All 11 new tests in `tests/pytest/test_fix67_local_fallback.py` and all tests in `tests/pytest/test_planner_mode_and_receipts.py` passed.
   - The 2 failures are pre-existing and unrelated to FIX67 (none of their files were edited):
-    1. `tests/test_fix46_human_outputs.py::test_all_answer_messages_friendly_and_mapped` (`AssertionError: assert 'document' in 'total due: 42 usdc.'`)
-    2. `tests/test_front.py::test_fix22_extractor_prompt_types_block` (`EXTRACTOR_SYSTEM_PROMPT` text mismatch)
+    1. `tests/pytest/test_fix46_human_outputs.py::test_all_answer_messages_friendly_and_mapped` (`AssertionError: assert 'document' in 'total due: 42 usdc.'`)
+    2. `tests/pytest/test_front.py::test_fix22_extractor_prompt_types_block` (`EXTRACTOR_SYSTEM_PROMPT` text mismatch)
 
 ## Anything not done
 

@@ -2,7 +2,7 @@
 
 Spec: `docs/specs/WP0_contracts.md`, `docs/specs/COMMON.md`. Surfaced: `docs/surfaced/WP0.md`.
 Files read: `__init__.py`, `abi.py`, `contracts.py`, `errors.py`, `policy_config.py`, `registry.py`, `rpc.py`,
-`tokens.py`; tests `tests/test_contracts.py` (and core use in `tests/test_read_tools.py`, `tests/test_sign_tools.py`).
+`tokens.py`; tests `tests/pytest/test_contracts.py` (and core use in `tests/pytest/test_read_tools.py`, `tests/pytest/test_sign_tools.py`).
 `dag/models.py` is WP0-owned but sits in the `dag` package and is left to the other reviewer.
 
 Findings are ordered most severe first.
@@ -99,11 +99,11 @@ Findings are ordered most severe first.
 
 ### Tests do not cover the core helpers the sign path depends on
 - Severity: low
-- Where: `tests/test_contracts.py`
+- Where: `tests/pytest/test_contracts.py`
 - What happens: There are no direct tests for `to_base_units` (precision, scientific notation, bool, `"1_000"`, which `Decimal` accepts as 1000), `from_base_units` formatting, `enc_uint` bounds, `check_address`, `dec_uint` error paths, or the `HttpRpcClient` error branches. WP0 only required the listed tests, but these functions decide the amounts and addresses that go into calldata.
 - Spec says: WP0 lists only optional-ordering, PolicyConfig, DictEntry and ToolContext tests.
 - Kind: missing test
-- Suggested fix: Add a `tests/test_core_units.py` covering the cases above, including the 28-digit rounding case.
+- Suggested fix: Add a `tests/pytest/test_core_units.py` covering the cases above, including the 28-digit rounding case.
 
 ---
 
@@ -120,6 +120,6 @@ Findings are ordered most severe first.
 - The ABI selectors in `SELECTORS` are the standard 4-byte selectors for the listed signatures.
 
 ## Not reviewed
-- `src/access_layer/dag/models.py` (WP0-owned `DictEntry`): it is in the `dag` package, which the other reviewer covers. I only saw it through `tests/test_contracts.py`.
+- `src/access_layer/dag/models.py` (WP0-owned `DictEntry`): it is in the `dag` package, which the other reviewer covers. I only saw it through `tests/pytest/test_contracts.py`.
 - Runtime behaviour: I was not allowed to run the tests, so I don't know if they pass.
 - `HttpRpcClient` against a real node.

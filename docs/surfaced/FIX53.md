@@ -23,12 +23,12 @@ audits). C5 (signatures per run, calldata size) was declined by the team lead an
   `amountOutMin > 0` and match the builder's display. The slippage cap is enforced by the swap tool itself.
 
 ## Tests
-- New: `tests/test_fix53_swap_and_spender_checks.py` (16 tests: honest swaps for token-token, ETH-token and
+- New: `tests/pytest/test_fix53_swap_and_spender_checks.py` (16 tests: honest swaps for token-token, ETH-token and
   token-ETH still verify; recipient swapped to another address with the builder's display changed too; extra word;
   non-canonical offset; unknown middle hop; zero min-out; past and far deadline; wrong router; executor passes the
   router; honest named spender; name pointing at another address; unknown name; no table keeps old behaviour).
-- Updated: `tests/test_policy.py` (two swap requests used deadline 1,900,000,000 against a clock of 100 or the real
-  clock; now within the window), `tests/test_dag.py` (two fakes accept the new keyword arguments).
+- Updated: `tests/pytest/test_policy.py` (two swap requests used deadline 1,900,000,000 against a clock of 100 or the real
+  clock; now within the window), `tests/pytest/test_dag.py` (two fakes accept the new keyword arguments).
 
 ## Checks (combined with FIX54 and FIX55, 1 Dec night)
 - pytest: 1450 passed, 7 failed: the 4 known (2 zkAPI ticket file-mode tests on Windows, 2 Helios) and 3 caused by

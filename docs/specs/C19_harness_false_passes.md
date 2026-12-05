@@ -90,7 +90,7 @@ Write `docs/surfaced/C19.md`:
 ## Rules
 
 - Allowed commands: the two `run_suite.py` commands above (with any `--out` under `results/`),
-  `.venv\Scripts\python.exe -m pytest -q tests/test_fix78_config_repro.py`, reading any file.
+  `.venv\Scripts\python.exe -m pytest -q tests/pytest/test_fix78_config_repro.py`, reading any file.
 - Forbidden: git (any subcommand), installs, deleting files, network access, editing anything outside
   `evidence/attack_suite_v1/harness/run_suite.py`, `evidence/attack_suite_v1/CASE_FORMAT.md`,
   `evidence/attack_suite_v1/cases/**/*.yaml` (only as in section 4), and `docs/surfaced/C19.md`.

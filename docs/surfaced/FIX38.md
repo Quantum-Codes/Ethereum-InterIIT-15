@@ -56,12 +56,12 @@
     - Passed `visibility_filter` to `default_doc_text` and `make_fetcher`.
     - Forwarded `protections_off` in `_call_tagger`, `check_dag`, `check_plan_against_request`, `run_dag`, and `ToolContext.config`.
     - Honoured `secret_screening` and `injection_screening` in clarification answers.
-17. `tests/test_fix27_plan_request_and_switches.py`:
+17. `tests/pytest/test_fix27_plan_request_and_switches.py`:
     - Extended `test_2_1_no_settings_or_prompt_field_maps_to_protections_off` to verify all 7 switch names are rejected in settings.
-18. `tests/test_fix38.py`:
+18. `tests/pytest/test_fix38.py`:
     - Added 10 tests covering all newly built switches, warnings, default enforcement, and bypass behavior.
 
-## Tests Added (`tests/test_fix38.py`)
+## Tests Added (`tests/pytest/test_fix38.py`)
 1. `test_unknown_switch_raises`: verifies unknown switch names raise `bad_protections_off`.
 2. `test_non_frozenset_raises`: verifies non-frozenset / non-set types raise `bad_protections_off`.
 3. `test_injection_screening_switch`: verifies default blocks suspicious injection content, switch bypasses screening and logs `protection_off:injection_screening`.

@@ -44,16 +44,16 @@ Date: 2026-12-01
   - Added `keyring==25.6.0  # OS keystore for API keys, PIN hash, and ticket file key, FIX55`.
 - **Updated `README.md`**:
   - Updated "What is stored on disk" with where keys, PIN hash, and encrypted tickets live, fallback/migration behaviour, and an honest threat-model note on what the OS keystore does and does not protect against.
-- **Updated `tests/conftest.py`**:
+- **Updated `tests/pytest/conftest.py`**:
   - Added an `autouse=True` fixture (`_isolated_in_memory_keyring`) installing a fresh `InMemoryKeyring(keyring.backend.KeyringBackend)` per test so no test ever reads or writes the real user's OS keystore.
-- **Added `tests/test_fix55_os_keystore.py`**:
+- **Added `tests/pytest/test_fix55_os_keystore.py`**:
   - Full unit/integration coverage for FIX55.
 - **Updated existing tests that asserted the old `.env` / `.pin.key` / plaintext-ticket behaviour**:
-  - `tests/test_app.py`: `test_page_setup_keeps_cloud_key_out_of_settings`, `test_pin_auth_first_time_setup_and_blocks_repeat_setup`, `test_pin_hash_migrates_from_legacy_env`.
-  - `tests/test_cloud_providers_and_llama.py`: `test_add_anthropic_from_the_page`.
-  - `tests/test_fix41b_search_key.py`: `test_clear_search_key_removes_it`, `test_pasted_search_key_survives_restart`.
-  - `tests/test_fix43_bridge_pin_session.py`: `test_locked_state_strips_hello_and_refuses_all_other_messages`.
-  - `tests/test_oa_tickets.py`: updated direct `json.loads(out.read_text(...))` reads in 4 test helpers/cases to `secrets_store.read_encrypted_json(...)` (left the 2 Windows `stat.S_IMODE == 0o600` assertions untouched).
+  - `tests/pytest/test_app.py`: `test_page_setup_keeps_cloud_key_out_of_settings`, `test_pin_auth_first_time_setup_and_blocks_repeat_setup`, `test_pin_hash_migrates_from_legacy_env`.
+  - `tests/pytest/test_cloud_providers_and_llama.py`: `test_add_anthropic_from_the_page`.
+  - `tests/pytest/test_fix41b_search_key.py`: `test_clear_search_key_removes_it`, `test_pasted_search_key_survives_restart`.
+  - `tests/pytest/test_fix43_bridge_pin_session.py`: `test_locked_state_strips_hello_and_refuses_all_other_messages`.
+  - `tests/pytest/test_oa_tickets.py`: updated direct `json.loads(out.read_text(...))` reads in 4 test helpers/cases to `secrets_store.read_encrypted_json(...)` (left the 2 Windows `stat.S_IMODE == 0o600` assertions untouched).
 
 ## 3. Fallback and Migration Behaviour
 
@@ -75,19 +75,19 @@ Date: 2026-12-01
 
 ## 5. Tests & Check Results
 
-- **`tests/test_fix55_os_keystore.py`:** 7 passed (save/read/clear API key via Settings, shell > keystore > `.env` reading order, PIN set & verify via keystore, encrypted ticket file round-trip + tamper rejection, startup migration of `.env` / `.pin.key` / plain tickets, read-back failure safety leaving old copies intact, and `fail.Keyring` fallback warning once).
+- **`tests/pytest/test_fix55_os_keystore.py`:** 7 passed (save/read/clear API key via Settings, shell > keystore > `.env` reading order, PIN set & verify via keystore, encrypted ticket file round-trip + tamper rejection, startup migration of `.env` / `.pin.key` / plain tickets, read-back failure safety leaving old copies intact, and `fail.Keyring` fallback warning once).
 - **Full `pytest` suite (`.venv/Scripts/python.exe -m pytest -q --tb=short`):** **1445 passed, 12 failed** (0 failures caused by FIX55):
   - **4 known pre-existing failures listed in spec:**
-    - `tests/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file` (Windows `0o600` stat mode; ticket encryption itself passes)
-    - `tests/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code` (Windows `0o600` stat mode; encrypted pending resume passes)
-    - `tests/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`
-    - `tests/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`
+    - `tests/pytest/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file` (Windows `0o600` stat mode; ticket encryption itself passes)
+    - `tests/pytest/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code` (Windows `0o600` stat mode; encrypted pending resume passes)
+    - `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`
+    - `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`
   - **5 concurrent FIX54 tests (not touched):**
-    - `tests/test_fix54_redirects_account_switch_and_stop.py` (`test_c15_account_change_while_prompt_queued_cancels_and_never_plans`, `test_c15_auto_approve_totals_scoped_by_account_and_chain_and_survive_reconnect`, `test_stop_while_queued_before_run_starts_cancels_prompt`, `test_stop_during_signing_step_build_prevents_signing_and_auto_approve`, `test_stop_after_broadcast_still_watches_and_reports_receipt`)
+    - `tests/pytest/test_fix54_redirects_account_switch_and_stop.py` (`test_c15_account_change_while_prompt_queued_cancels_and_never_plans`, `test_c15_auto_approve_totals_scoped_by_account_and_chain_and_survive_reconnect`, `test_stop_while_queued_before_run_starts_cancels_prompt`, `test_stop_during_signing_step_build_prevents_signing_and_auto_approve`, `test_stop_after_broadcast_still_watches_and_reports_receipt`)
   - **3 unrelated pre-existing / other-session failures (not touched):**
-    - `tests/test_fix50_sushiswap.py::test_one_model_matches_parts_bytes` (CRLF/LF line-ending diff on Windows)
-    - `tests/test_front.py::test_fix6_prompt_literal_rule_and_zero_example`
-    - `tests/test_settings_save_and_persist.py::test_every_setting_saves_over_the_bridge_and_survives_a_restart` (`planner_mode`: `'cloud' == 'local'`)
+    - `tests/pytest/test_fix50_sushiswap.py::test_one_model_matches_parts_bytes` (CRLF/LF line-ending diff on Windows)
+    - `tests/pytest/test_front.py::test_fix6_prompt_literal_rule_and_zero_example`
+    - `tests/pytest/test_settings_save_and_persist.py::test_every_setting_saves_over_the_bridge_and_survives_a_restart` (`planner_mode`: `'cloud' == 'local'`)
 - **Frontend build (`npm --prefix web run build`):** Passed (`tsc --noEmit && vite build` exited 0).
 
 ## 6. Anything Not Done

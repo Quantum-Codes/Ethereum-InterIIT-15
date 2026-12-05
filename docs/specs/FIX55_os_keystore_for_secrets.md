@@ -81,8 +81,8 @@ List every secret or sensitive value the app stores on disk or reads from the en
 npm --prefix web run build
 ```
 
-Known failures that are not regressions: `tests/test_oa_tickets.py` (2 Windows file-permission tests; if your change
-makes them pass or obsolete, say so), 2 Helios tests in `tests/test_local_timeout_and_helios_check.py`. While FIX54 and the
+Known failures that are not regressions: `tests/pytest/test_oa_tickets.py` (2 Windows file-permission tests; if your change
+makes them pass or obsolete, say so), 2 Helios tests in `tests/pytest/test_local_timeout_and_helios_check.py`. While FIX54 and the
 team lead's session are editing, a failure in a test that covers only their areas (transport, redirects, stop/cancel,
 auto-approve totals, swap/spender verification) may be theirs: say so in the report instead of fixing it.
 

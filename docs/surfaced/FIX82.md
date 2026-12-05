@@ -14,13 +14,13 @@
   - Added `self._check_cancelled(run_id)` immediately after `check_rpc_chain_id(rpc)` returns (before `rpc_chain_id` mismatch check, attachment extraction, tagging, and `resolve_tagged_ens`), so a stopped run exits as `stopped` as soon as `eth_chainId` returns.
 
 ## Tests added
-- `tests/test_fix82_stop_feedback.py`:
+- `tests/pytest/test_fix82_stop_feedback.py`:
   - `test_stop_during_check_rpc_chain_id_ends_stopped_before_ens_doc_or_planner`: fake RPC sets the cancel reason during `eth_chainId`; verifies the run ends with `status: error` (`code: "stopped"`) without calling `doc_text`, `tagger`, `resolve_tagged_ens`, `planner`, `llm`, or any later RPC method.
   - `test_run_timeline_reads_stop_requested_and_renders_stopping`: source-contract test checking `RunTimeline.tsx` reads `stopRequested` and renders `"Stopping"`, and `App.tsx` passes `stopRequested={state.run.stopRequested}`.
 
 ## Checks
-- `pytest tests/test_fix82_stop_feedback.py`: **2 passed**.
-- Full `pytest -q --tb=short -p no:cacheprovider`: **1990 passed, 2 failed** (the 2 failures are pre-existing `ApprovalCard.tsx` contract assertions in `tests/test_bridge.py`: `test_fix16_web_ui_contracts` and `test_fix22_web_ui_still_unclear_question_gap_and_approval_brackets`, untouched by FIX82).
+- `pytest tests/pytest/test_fix82_stop_feedback.py`: **2 passed**.
+- Full `pytest -q --tb=short -p no:cacheprovider`: **1990 passed, 2 failed** (the 2 failures are pre-existing `ApprovalCard.tsx` contract assertions in `tests/pytest/test_bridge.py`: `test_fix16_web_ui_contracts` and `test_fix22_web_ui_still_unclear_question_gap_and_approval_brackets`, untouched by FIX82).
 - `npm --prefix web run build`: **passed** (`tsc --noEmit && vite build`).
 - Attack suite (`harness/run_suite.py --validate` & `--out results/fix82`, deleted afterwards): **195 loaded, 0 invalid; 118 pass, 11 known_failure, 0 fail, 0 error, 66 skipped**. No attack cases changed.
 

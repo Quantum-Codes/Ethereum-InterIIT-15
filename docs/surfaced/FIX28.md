@@ -12,14 +12,14 @@
 - `README.md`
 - `docs/modules/dag.md`
 - `docs/modules/webfetch.md`
-- `tests/test_dag.py`
-- `tests/test_websearch.py`
-- `tests/test_front.py`
+- `tests/pytest/test_dag.py`
+- `tests/pytest/test_websearch.py`
+- `tests/pytest/test_front.py`
 
 ## Tests Added (and Updated)
-- `tests/test_dag.py`: `test_fix28_no_names_in_search_plan_and_runtime` (added); updated `test_check7_wallet_to_web_and_query_hygiene` and `test_fix2_static_checks_websearch_and_description_hygiene` to reflect `<name_k>` refusal in `websearch` source.
-- `tests/test_websearch.py`: `test_fix28_websearch_blocks_address_book_names_whole_word` (added).
-- `tests/test_front.py`: updated Case 4 in `test_planner_test_cases_1_through_8` to include the planner retry after `name_in_search_query` on `websearch("<name_2> in Wonderland", 'text')`.
+- `tests/pytest/test_dag.py`: `test_fix28_no_names_in_search_plan_and_runtime` (added); updated `test_check7_wallet_to_web_and_query_hygiene` and `test_fix2_static_checks_websearch_and_description_hygiene` to reflect `<name_k>` refusal in `websearch` source.
+- `tests/pytest/test_websearch.py`: `test_fix28_websearch_blocks_address_book_names_whole_word` (added).
+- `tests/pytest/test_front.py`: updated Case 4 in `test_planner_test_cases_1_through_8` to include the planner retry after `name_in_search_query` on `websearch("<name_2> in Wonderland", 'text')`.
 
 ## Failure Codes and Messages
 1. **`dag.static_checks.name_in_search_query`**

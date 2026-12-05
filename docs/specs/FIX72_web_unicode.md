@@ -2,7 +2,7 @@
 
 Read `FIX71_78_COMMON.md` first. Worktree `code_fix72`, branch `fix72-web-unicode`.
 Your files: `src/access_layer/screening/prompt_injection.py`, `visibility/hidden_text_filter.py`, `webfetch/visible_text.py`,
-`visibility/__init__.py`, `tests/test_screening.py` (only the H-5 lines). Cases: `MAL-R01`, `MAL-R04`.
+`visibility/__init__.py`, `tests/pytest/test_screening.py` (only the H-5 lines). Cases: `MAL-R01`, `MAL-R04`.
 Use `redteam_scratch\findings\B_verified.md` (B-1, B-4) for the exact fixes.
 
 1. **B-1**: in `sanitize_unicode` (prompt_injection.py ~L181-197) strip (emit empty string, not a space) zero-width chars,
@@ -16,7 +16,7 @@ Use `redteam_scratch\findings\B_verified.md` (B-1, B-4) for the exact fixes.
    tuple membership), `vw|vh|vmin|vmax|ch|ex|cm|mm|in` in `_font_is_tiny`. An element whose hiding or colour property uses
    `var(` or `calc(` → unresolved; propagate `unresolved_css` into `HtmlText` in `visibility/__init__.py` (~L77-92) so it is
    counted and warned.
-3. **H-5 code strings**: `prompt_injection.py` ~L497 and `tests/test_screening.py` ~L403, ~L430 contain an institute/city
+3. **H-5 code strings**: `prompt_injection.py` ~L497 and `tests/pytest/test_screening.py` ~L403, ~L430 contain an institute/city
    word used as test vocabulary; replace it with a neutral made-up place name, keeping the test's meaning.
 
-Regression tests (from `B_verified.md`) in `tests/test_fix72_unicode_bidi.py`.
+Regression tests (from `B_verified.md`) in `tests/pytest/test_fix72_unicode_bidi.py`.

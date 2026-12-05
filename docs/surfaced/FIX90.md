@@ -21,7 +21,7 @@ Implemented on 3 Dec 2026 per `docs/specs/FIX90_product_info_in_variants_and_ben
 - `bench/prompt_variants_performance/ORCHESTRATOR_PROMPT.md` — updated case counts (165: 65 easy, 58 medium, 42 hard; 148 DAG, 17 error) and L4 baseline time estimate (~11–22 min, warn if >38 min).
 
 ### Tests & Report
-- `tests/test_fix90_variants_product_info.py` (new) — 6 tests covering all 18 variants (`product_info(` present, `  product_info(question) [read]: question=string` tool row, LF endings, no `doc_0` / `doc_search(<doc_0>`, `prompt_without_tools`), v21/v22 exact rebuild from new `prompts/one_model.txt` + checklist, `_with_app_info` / `MANIFEST_LINE` delivery to real `planner.plan()`, 165-case validation, scorer equivalence + `Old doc_0 form` reporting + negative contrast checks, and both 165-case oracle passes.
+- `tests/pytest/test_fix90_variants_product_info.py` (new) — 6 tests covering all 18 variants (`product_info(` present, `  product_info(question) [read]: question=string` tool row, LF endings, no `doc_0` / `doc_search(<doc_0>`, `prompt_without_tools`), v21/v22 exact rebuild from new `prompts/one_model.txt` + checklist, `_with_app_info` / `MANIFEST_LINE` delivery to real `planner.plan()`, 165-case validation, scorer equivalence + `Old doc_0 form` reporting + negative contrast checks, and both 165-case oracle passes.
 - `docs/surfaced/FIX90.md` (new).
 
 ## Per-Variant Summary
@@ -104,7 +104,7 @@ No `doc_0` or `doc0` references remain in any of the 18 variant files.
    Wrote C:\Users\user\AppData\Local\Temp\claude\c6e889722ed14821\b345a6d1-5261-4197-b6d3-a8dcdaebc8f5\scratchpad\fix90\prompt_variants_performance.zip: 147 files, 698,721 bytes (0.67 MB)
    ```
 
-7. **Targeted pytest (`tests/test_fix90_variants_product_info.py tests/test_fix88_prompt_variants_performance.py`)**:
+7. **Targeted pytest (`tests/pytest/test_fix90_variants_product_info.py tests/pytest/test_fix88_prompt_variants_performance.py`)**:
    ```text
    16 passed in 15.10s
    ```
@@ -116,4 +116,4 @@ No `doc_0` or `doc0` references remain in any of the 18 variant files.
 
 ## Anything Not Done
 
-- Nothing left undone from `docs/specs/FIX90_product_info_in_variants_and_bench.md`. No model server or real LLM was run, and no files outside `bench/prompts/gemma_e4b_variants/**`, `bench/prompt_variants_performance/**`, `tests/test_fix90_variants_product_info.py`, and `docs/surfaced/FIX90.md` were edited.
+- Nothing left undone from `docs/specs/FIX90_product_info_in_variants_and_bench.md`. No model server or real LLM was run, and no files outside `bench/prompts/gemma_e4b_variants/**`, `bench/prompt_variants_performance/**`, `tests/pytest/test_fix90_variants_product_info.py`, and `docs/surfaced/FIX90.md` were edited.

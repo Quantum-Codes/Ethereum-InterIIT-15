@@ -62,7 +62,7 @@ Team lead: "the timestamps on the frontend should be converted to 'x days/hours 
 npm --prefix web run build
 ```
 
-Known failures that are not regressions: `tests/test_oa_tickets.py` (2), 2 Helios tests. A failing test about gas
+Known failures that are not regressions: `tests/pytest/test_oa_tickets.py` (2), 2 Helios tests. A failing test about gas
 fees (FIX57) or the timeline / banners / reader setting (FIX58) may be theirs: say so instead of fixing it.
 
 ## Rules

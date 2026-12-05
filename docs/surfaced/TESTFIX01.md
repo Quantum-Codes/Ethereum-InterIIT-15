@@ -27,7 +27,7 @@ Both causes are tests that assume Linux. The product does the right thing on Win
   ticket format or encryption. The rest of each test (decrypting the file, verifying every ticket's
   signature, the resume path) passed.
 - **Fix (test):** the mode check runs only when `os.name == "posix"`, the same guard
-  `tests/test_approvals_record.py` already uses for its `0o600` check.
+  `tests/pytest/test_approvals_record.py` already uses for its `0o600` check.
 
 ## Group 2: six tests that fail only in the full run (an earlier test leaked state)
 
@@ -37,7 +37,7 @@ Affected: `test_cloud_providers_and_llama.py::test_llama_settings_reach_the_back
 `test_fix32.py::test_fix32_direct_vs_helios_card_line_status_and_egress`,
 `test_fix41b_search_key.py::test_pasted_search_key_survives_restart`.
 
-- **Leaking test:** `tests/test_app_info.py::test_session_doc_0_includes_sepolia_addresses_and_blocks_secrets`,
+- **Leaking test:** `tests/pytest/test_app_info.py::test_session_doc_0_includes_sepolia_addresses_and_blocks_secrets`,
   added today in 4242a09 ("Add curated contract addresses and safe settings to <doc_0>").
 - **Cause:** that test builds an `AppSession` with
   `network=NetworkSettings(mode="tor", ..., own_ip_fallback="block")`. The dataclass is built
@@ -50,9 +50,9 @@ Affected: `test_cloud_providers_and_llama.py::test_llama_settings_reach_the_back
   Other victims failed only because the Tor mode leaked, for example the direct-mode egress and
   FIX32 card lines. `test_app_info.py` sorts before all six files, so they fail only in the full run.
 - **Fix:**
-  1. `tests/test_app_info.py`: uses the valid value `"never"` (and expects
+  1. `tests/pytest/test_app_info.py`: uses the valid value `"never"` (and expects
      "When a site blocks Tor (own-IP fallback): never" in the `<doc_0>` text).
-  2. `tests/conftest.py`: a new autouse fixture `_restore_network_settings` saves
+  2. `tests/pytest/conftest.py`: a new autouse fixture `_restore_network_settings` saves
      `transport.current_settings()` before each test and puts it back afterwards. A future test that
      passes `network=` to `AppSession` can no longer leak Tor mode or a fallback value into later
      tests.
@@ -63,10 +63,10 @@ Affected: `test_cloud_providers_and_llama.py::test_llama_settings_reach_the_back
 
 ## Files changed
 
-- `tests/test_local_timeout_and_helios_check.py`
-- `tests/test_oa_tickets.py`
-- `tests/test_app_info.py`
-- `tests/conftest.py`
+- `tests/pytest/test_local_timeout_and_helios_check.py`
+- `tests/pytest/test_oa_tickets.py`
+- `tests/pytest/test_app_info.py`
+- `tests/pytest/conftest.py`
 - `src/access_layer/app/app_info.py` (comment only)
 
 ## Follow-up (not done here)

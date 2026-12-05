@@ -7,7 +7,7 @@ Reviewed files:
 - `src/access_layer/bridge/__main__.py`
 - `web/src/main.ts`, `web/index.html`
 - `docs/bridge_protocol.md`
-- `tests/test_bridge.py`
+- `tests/pytest/test_bridge.py`
 - `docs/specs/WP1_bridge.md`, `docs/specs/COMMON.md`, `docs/surfaced/WP1.md`
 
 ---
@@ -83,4 +83,4 @@ Reviewed files:
 - **`BridgeSubmitter` lifecycle**: Starts `BridgeServer` in a daemon thread (`idempotent`), waits for wallet connection (`wait_connected`), exposes `chain_id`, blocks on `submit(node_id, sign_request)`, and cleanly stops the server and event loop (`idempotent`).
 
 ## Not reviewed
-- **Live test execution (`pytest`) and live browser wallet session**: Shell commands are prohibited by the review brief, so `tests/test_bridge.py` and `web/src/main.ts` were verified by static inspection rather than running `pytest` or a live browser with MetaMask/Anvil.
+- **Live test execution (`pytest`) and live browser wallet session**: Shell commands are prohibited by the review brief, so `tests/pytest/test_bridge.py` and `web/src/main.ts` were verified by static inspection rather than running `pytest` or a live browser with MetaMask/Anvil.

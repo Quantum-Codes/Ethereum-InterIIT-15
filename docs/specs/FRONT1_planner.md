@@ -9,7 +9,7 @@ touch its files (`bridge/`, `web/`, `app/`).
 
 ## Files you own (create; touch nothing else)
 - `src/access_layer/front/__init__.py`, `front/tagger.py`, `front/llm.py`, `front/planner.py`
-- `tests/test_front.py`
+- `tests/pytest/test_front.py`
 - `docs/modules/front.md` (nine-section structure of the other module docs), `docs/surfaced/FRONT1.md`
 
 ## Fixed interface (APP1 codes against exactly this)
@@ -83,7 +83,7 @@ module docstring and in `front.md`. No model, no network.
 6. The returned `nodes` have passed the existing parser and `check_dag` against `entries`.
 7. YAML is read with a safe loader only.
 
-## Tests (`tests/test_front.py`, fake `LlmCall` only, no network)
+## Tests (`tests/pytest/test_front.py`, fake `LlmCall` only, no network)
 Tagger: each tag type, repeated value reuses its placeholder, name match is whole-word, unknown name
 untagged, angle bracket rejected, limits. Llm: request shape, key only in the header and absent from every
 error path, non-https remote rejected, loopback http allowed (use a local `http.server` on 127.0.0.1).

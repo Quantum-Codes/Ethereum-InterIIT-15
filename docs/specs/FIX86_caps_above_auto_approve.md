@@ -56,7 +56,7 @@ always allowed. A cap that is "not set" (0) has no rule until it is set.
    policy file is loaded at start-up (an old file must still load; the cap is still enforced either way).
 
 ## Tests
-- Python: `tests/test_fix86_caps_above_auto_approve.py`, driving the setup save handler the way existing
+- Python: `tests/pytest/test_fix86_caps_above_auto_approve.py`, driving the setup save handler the way existing
   settings-save tests do (search tests for `policy_caps` / `auto_approve_limit`): auto = cap -> refused;
   auto > cap -> refused; auto just below both -> saved; auto 0 / absent -> saved; a start-up load of a policy
   with auto >= cap still loads.

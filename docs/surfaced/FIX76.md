@@ -22,7 +22,7 @@
 
 ## Tests and checks
 
-- **Added:** `tests/test_fix76_local_privacy.py` (25 tests covering G-2, E-3, G-1, C-4; fake keys only).
+- **Added:** `tests/pytest/test_fix76_local_privacy.py` (25 tests covering G-2, E-3, G-1, C-4; fake keys only).
 - **Attack cases now passing:** `EXT-R01`, `EXT-R02` (`known_failure:` removed; both `pass (answered)`).
 - **pytest:** `1785 passed` (0 failed).
 - **Attack suite:** `194 cases loaded, 0 invalid`; `107 pass`, `21 known_failure` (down from 23), `66 skipped`, `0 fail`, `0 error`; all LEG cases pass.
@@ -30,7 +30,7 @@
 ## Edits outside the spec list
 
 - **`src/access_layer/app/session.py`** (1 line in `run_once` at `detail["hash"] = _scrub(tx_hash, self._secret_values, scan_secrets=False)`): needed so a known 64-hex transaction hash in `tx_pending` error details is not redacted as `hex_private_key`.
-- **`tests/test_front.py`**: updated 4 existing tagger tests (`test_tagger_splits_amount_glued_to_known_currency`, `test_tagger_unknown_name_and_outside_grammar_stay_plain`, `test_fix14_tagger_masks_emails_and_phones_without_breaking_dates_or_ens`, `test_fix3a_tagger_uppercase_glued_address_and_dot_or_comma_amounts`) where E-3 intentionally changed pre-fix assertions that left `100LINK`, standalone `1,000`, and `2026-11-15` unmasked.
+- **`tests/pytest/test_front.py`**: updated 4 existing tagger tests (`test_tagger_splits_amount_glued_to_known_currency`, `test_tagger_unknown_name_and_outside_grammar_stay_plain`, `test_fix14_tagger_masks_emails_and_phones_without_breaking_dates_or_ens`, `test_fix3a_tagger_uppercase_glued_address_and_dot_or_comma_amounts`) where E-3 intentionally changed pre-fix assertions that left `100LINK`, standalone `1,000`, and `2026-11-15` unmasked.
 
 ## Not fixed / documented limitations
 

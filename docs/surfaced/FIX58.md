@@ -61,7 +61,7 @@ Fixed all three findings from the 1 Dec 2026 browser hand tests:
 - **Fix**:
   - Split `readerDefaultAppliedRef` from `pageDefaultsAppliedRef` in `web/src/App.tsx` and added `cloudReaderAvailable` to the `useEffect` dependencies so `"cloud"` is restored as soon as `cloudReaderAvailable` is true (and `"local"` is also restored explicitly).
   - Added `pickReader` in `web/src/App.tsx` so changing the reader in the chat composer also calls `rememberChoice({ reader })`.
-  - Added `test_reader_choice_persists_across_relogin_and_restart` to `tests/test_settings_save_and_persist.py` covering save-defaults-only (`reader: "cloud"`), re-login on the same server (page refresh), full app restart, and switching back to `"local"`.
+  - Added `test_reader_choice_persists_across_relogin_and_restart` to `tests/pytest/test_settings_save_and_persist.py` covering save-defaults-only (`reader: "cloud"`), re-login on the same server (page refresh), full app restart, and switching back to `"local"`.
 
 ---
 
@@ -74,16 +74,16 @@ Fixed all three findings from the 1 Dec 2026 browser hand tests:
 - `src/access_layer/app/session.py` (FL-053.1 `clarification_cancelled`; FL-053.2 runtime `reader_cloud` warning only when extractor runs; FL-053.3 key-cleared message only when a key was actually cleared)
 - `src/access_layer/app/display_names.py` (FL-053.1 `clarification_cancelled` friendly message)
 - `src/access_layer/policy/auto_approve.py` (FL-053.5 plain-English branch-cause reason)
-- `tests/test_fix58_page_bugs.py` (new tests for FL-053.1, FL-053.2, FL-053.3, FL-053.5)
-- `tests/test_settings_save_and_persist.py` (FL-054 `test_reader_choice_persists_across_relogin_and_restart`)
-- `tests/test_app.py`, `tests/test_fix33.py`, `tests/test_policy.py` (updated 4 assertions that previously checked the old buggy behavior)
+- `tests/pytest/test_fix58_page_bugs.py` (new tests for FL-053.1, FL-053.2, FL-053.3, FL-053.5)
+- `tests/pytest/test_settings_save_and_persist.py` (FL-054 `test_reader_choice_persists_across_relogin_and_restart`)
+- `tests/pytest/test_app.py`, `tests/pytest/test_fix33.py`, `tests/pytest/test_policy.py` (updated 4 assertions that previously checked the old buggy behavior)
 - `evidence/FAILURE_LOG.md` (updated FL-046, FL-053, FL-054 rows only)
 
 ---
 
 ## Checks
 
-- `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1657 passed, 4 failed** (the 4 failures are the known Windows-only failures noted in the spec: 2 in `tests/test_oa_tickets.py` for POSIX `0o600` file mode and 2 in `tests/test_local_timeout_and_helios_check.py` for Helios binary execution).
+- `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1657 passed, 4 failed** (the 4 failures are the known Windows-only failures noted in the spec: 2 in `tests/pytest/test_oa_tickets.py` for POSIX `0o600` file mode and 2 in `tests/pytest/test_local_timeout_and_helios_check.py` for Helios binary execution).
 - `npm --prefix web run build`: **passed** (`tsc --noEmit && vite build`, exit code 0).
 
 ## Not done

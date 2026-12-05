@@ -19,7 +19,7 @@
 - Attack cases: removed `known_failure` from `MAL-R02_image_checksum_rechecksum_bypass.yaml` and `MAL-R03_pdf_stroke_occlusion_skips_ocr.yaml`.
 
 ## Tests added
-- `tests/test_fix73_pdf_image_ocr.py` (13 tests):
+- `tests/pytest/test_fix73_pdf_image_ocr.py` (13 tests):
   - B-3: `rt_b3_stroke_occluded.pdf` refusal + `covered_by_stroke` finding; thick black stroke painted *before* black text refused via line-crop OCR; parallel thin white strokes (`width < 3`) caught by line-crop OCR; honest invoice with thin underline and thick hollow border box accepted; `stroke_opacity=0.0` ignored.
   - B-2: `rt_b2_bad_checksum_addr.png` re-checksummed by reader refused (`image_address_unverified`); synthetic bad-checksum and lowercase OCR re-checksum refused for non-contacts and accepted for contacts; valid EIP-55 image accepted.
   - H-1: `embedded_glyph_swap_invoice.pdf` (MAL-025) and unmatched PDF page refused with `rendered_unavailable` (naming `requirements.txt` and `ACCESS_LAYER_OCR=0`) when OCR is off/unavailable; honest Base-14 `honest_invoice.pdf` still works with OCR off; `glyph_remap_invoice.pdf` still refuses with `rendered_mismatch`; missing `onnxruntime` causes `ocr.available()` to return `(False, ...)`.

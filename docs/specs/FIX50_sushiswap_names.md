@@ -39,7 +39,7 @@ mentions it, so the model does not recognise SushiSwap in a request:
    argument: plan an ordinary `swap`, and the swap runs on the exchange chosen in the page, which the
    signing card shows. Report what you found.
 
-## Tests to add (`tests/test_fix50_sushiswap.py`)
+## Tests to add (`tests/pytest/test_fix50_sushiswap.py`)
 - the spender rule in `one_dag_rules.txt`, `dag_rules.txt` and `two_model_2_dag_builder.txt` contains
   `'sushiswap'`; the new example is present and uses `'sushiswap'`;
 - `one_model.txt == one_head.txt + one_dag_rules.txt` (bytes) and contains no `\r`;
@@ -51,7 +51,7 @@ mentions it, so the model does not recognise SushiSwap in a request:
 - the `<doc_0>` text from `app_info.py` mentions SushiSwap;
 - "Let SushiSwap spend 20 USDC" is not flagged by the prompt-injection screen.
 Fix any existing test that pins the old spender list or the old prompt text (for example in
-`tests/test_front.py`, `tests/test_fix22*.py`, `tests/test_fix39_messages.py`) by updating the pinned
+`tests/pytest/test_front.py`, `tests/pytest/test_fix22*.py`, `tests/pytest/test_fix39_messages.py`) by updating the pinned
 text to the new one, never by deleting the check.
 
 ## Rules

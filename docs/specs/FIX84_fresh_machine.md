@@ -19,7 +19,7 @@ Repository: `D:\Code\0 InterIIT Ethereum\code`, branch `main`. Read `AGENTS.md` 
 
 ## Tests and checks
 
-- Add `tests/test_fix84_fresh_machine.py`:
+- Add `tests/pytest/test_fix84_fresh_machine.py`:
   - every line of `requirements.txt` is pinned (`==`);
   - every package in `requirements.txt` appears in `requirements.lock.txt` at the same version;
   - `web/package.json` has `engines.node`;

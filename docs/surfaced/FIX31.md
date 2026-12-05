@@ -21,12 +21,12 @@
 - [App.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/App.tsx)
 - [styles.css](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/styles.css)
 - [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md)
-- [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_app.py)
-- [test_egress.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_egress.py)
-- [test_fix31.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix31.py) (new)
+- [test_app.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_app.py)
+- [test_egress.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_egress.py)
+- [test_fix31.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_fix31.py) (new)
 - [FIX31.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX31.md) (new)
 
-## Tests Added (`tests/test_fix31.py`)
+## Tests Added (`tests/pytest/test_fix31.py`)
 1. `test_fix31_settings_legacy_and_lists`
 2. `test_fix31_prompt_selection_absent_and_bad_prompt`
 3. `test_fix31_prompt_text_and_attachment_cannot_change_provider`

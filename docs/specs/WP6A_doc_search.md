@@ -2,7 +2,7 @@
 
 Read `docs/specs/COMMON.md` first; every rule applies, above all rule 7 (surface, do not decide).
 Surfaced file: `docs/surfaced/WP6A.md`. Then read `src/access_layer/tools/websearch.py`,
-`src/access_layer/webfetch/validate.py`, `src/access_layer/core/contracts.py`, `tests/test_websearch.py`.
+`src/access_layer/webfetch/validate.py`, `src/access_layer/core/contracts.py`, `tests/pytest/test_websearch.py`.
 
 Another agent (WP6B) is working in parallel on the other files in `tools/` and on `core/abi.py`. Do not
 touch them.
@@ -18,7 +18,7 @@ the same pattern `websearch` already uses for web pages.
 - `src/access_layer/tools/doc_search.py` (new)
 - `src/access_layer/tools/websearch.py`
 - `src/access_layer/webfetch/validate.py`
-- `tests/test_doc_search.py` (new), `tests/test_websearch.py`
+- `tests/pytest/test_doc_search.py` (new), `tests/pytest/test_websearch.py`
 - `docs/modules/tools.md` (add a `doc_search` section and update `websearch`; leave other sections alone)
 
 ## Decided behaviour
@@ -82,7 +82,7 @@ exact behaviour and error codes.
 - The `type` set of `websearch` does NOT change (still `address`, `amount`, `yes_no`, `text`).
 
 ## Tests (no network, no model; `ctx.extract` is a plain callable)
-`tests/test_doc_search.py`: each of the six types passing; `not_found`; an answer that is not in the
+`tests/pytest/test_doc_search.py`: each of the six types passing; `not_found`; an answer that is not in the
 attachment; an address that differs in one character; currency not in the token list; currency only inside
 a longer word; `amount_sum` with repeated items, with an item listed more often than it occurs, with an item
 that matches only inside a longer number, total is exact for `0.1 + 0.2`; unknown attachment id; empty
@@ -90,7 +90,7 @@ attachment; description empty, too long, containing an address; origins are `{"d
 `{"paste"}` for `<paste_1>`; error details contain neither the attachment text nor the raw reply; a
 `<user>` tag inside the attachment is stripped before the extractor sees it (assert on what the fake
 extractor received); an attachment other than the one named is never passed to the extractor.
-`tests/test_websearch.py`: description passed through as the question for a URL and for a search; absent
+`tests/pytest/test_websearch.py`: description passed through as the question for a URL and for a search; absent
 description keeps today's behaviour; too long; address inside. Keep every existing test passing.
 
 ## Surface in `docs/surfaced/WP6A.md`

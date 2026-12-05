@@ -53,7 +53,7 @@ With the redesigned gates above, `screen_injection()` in `src/access_layer/scree
    - Updated `ALLOWED_SOURCE_TAGS` inside `placeholder_validator.py` to include `"web"`.
    - Removed `PROJECT_PLACEHOLDER_PREFIXES` and `extra_prefixes=...` override from `screening/__init__.py::validate_dag_placeholders`.
 4. **Restored short test fixtures**:
-   - Restored short fixtures in `tests/test_integration.py`, `tests/test_doc_search.py`, and `tests/test_app.py`, and restored `"invoice"` / `"payee"` assertions in `tests/test_screening.py::test_configure_vocab_preserves_english_words`.
+   - Restored short fixtures in `tests/pytest/test_integration.py`, `tests/pytest/test_doc_search.py`, and `tests/pytest/test_app.py`, and restored `"invoice"` / `"payee"` assertions in `tests/pytest/test_screening.py::test_configure_vocab_preserves_english_words`.
 
 ---
 

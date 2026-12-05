@@ -8,7 +8,7 @@ Reviewed files:
 - `src/access_layer/dag/scheduler.py`
 - `src/access_layer/dag/preflight.py`
 - `src/access_layer/dag/executor.py`
-- `tests/test_dag.py`, `tests/test_integration.py`
+- `tests/pytest/test_dag.py`, `tests/pytest/test_integration.py`
 - `docs/specs/WP4_dag.md`, `docs/specs/COMMON.md`, `docs/specs/reference_dag.yaml`, `docs/surfaced/WP4.md`
 
 ---
@@ -33,8 +33,8 @@ Reviewed files:
 
 ### 3. `check_registry` outputs produced by `preflight` have `origins={"address_book", "user"}` and are always rejected by `AutoApprover`
 - Severity: high
-- Where: `src/access_layer/dag/preflight.py:preflight` (lines 133, 147) and `tests/test_dag.py:test_executor_auto_approve_only_eligible_send` (lines 1057-1080)
-- What happens: In `preflight`, `<name_i>` is resolved via `input_val = from_dict_entry(d[ph])` (which has `origins={"user"}` for user-typed names) and `outputs[n.id] = from_tool_result(res, check_tool.spec, [input_val])`. Because `from_tool_result` unions `res.origins` (`{"address_book"}`) with `input_val.origins` (`{"user"}`), every `check_registry` output has `origins=frozenset({"address_book", "user"})`. `AutoApprover.eligible` Rule 2 requires `to_val.origins == frozenset({"address_book"})`, so every `send` to a contact resolved via `check_registry` in a real DAG fails Rule 2 and is never auto-approved. `tests/test_dag.py:test_executor_auto_approve_only_eligible_send` works around this by passing a `<crypto_address_1>` `DictEntry` with `origins={"address_book"}` directly to `send` without `check_registry`. (Surfaced in `docs/surfaced/WP4.md` #3.)
+- Where: `src/access_layer/dag/preflight.py:preflight` (lines 133, 147) and `tests/pytest/test_dag.py:test_executor_auto_approve_only_eligible_send` (lines 1057-1080)
+- What happens: In `preflight`, `<name_i>` is resolved via `input_val = from_dict_entry(d[ph])` (which has `origins={"user"}` for user-typed names) and `outputs[n.id] = from_tool_result(res, check_tool.spec, [input_val])`. Because `from_tool_result` unions `res.origins` (`{"address_book"}`) with `input_val.origins` (`{"user"}`), every `check_registry` output has `origins=frozenset({"address_book", "user"})`. `AutoApprover.eligible` Rule 2 requires `to_val.origins == frozenset({"address_book"})`, so every `send` to a contact resolved via `check_registry` in a real DAG fails Rule 2 and is never auto-approved. `tests/pytest/test_dag.py:test_executor_auto_approve_only_eligible_send` works around this by passing a `<crypto_address_1>` `DictEntry` with `origins={"address_book"}` directly to `send` without `check_registry`. (Surfaced in `docs/surfaced/WP4.md` #3.)
 - Spec says: `WP4_dag.md`: "Every resolved argument and every output is tracked as a `policy.trust.Value`, so origins and trust propagate. Dict entries use `from_dict_entry`, literals `from_literal`, tool results `from_tool_result`." `WP5_policy.md`: "2. the recipient `Value` has origins exactly `{"address_book"}` (a saved contact)".
 - Kind: spec mismatch
 - Suggested fix: Either update `AutoApprover.eligible` Rule 2 to accept `to_val.origins <= frozenset({"address_book", "user"})` when `"address_book" in to_val.origins`, or have `preflight` assign `origins=frozenset({"address_book"})` when `check_registry`'s input `Value` is trusted with `origins == frozenset({"user"})`.
@@ -103,8 +103,8 @@ Reviewed files:
 - **Scheduler (`Scheduler`)**: Outcome `"cancel"` immediately halts readiness (`ready() == []`, `done() is True`) and leaves all unfinished nodes in `strays()`; `"ok"` and `"true"` decrement children's indegree while `"false"` and `"failed"` do not.
 - **Pre-flight (`preflight`)**: Rejects `check_registry` nodes with parents (`registry_has_parents`), resolves unique case-insensitive prefix matches without calling `choose`, invokes `choose(name, candidates)` on zero or multiple matches, validates `choose` return values against the address book, and prevents re-execution of `check_registry` nodes in `run_dag`.
 - **Whole-run cancellation and receipt verification**: Any tool error, cap violation, insufficient balance, denied approval, failed submit, or failed `verify_mined` check cancels the entire remaining run (`cancelled=True`, `cancel_reason=err.code`), marks remaining nodes `stray`, and preserves already-confirmed nodes as `"ok"` without calling `CapLedger.commit` or `AutoApprover.commit` on the failed step.
-- **Reference 25-node stress DAG (`docs/specs/reference_dag.yaml`)**: Tested in `tests/test_integration.py` across all four mutually exclusive execution paths with real `TOOLS` and `FakeRpc`.
+- **Reference 25-node stress DAG (`docs/specs/reference_dag.yaml`)**: Tested in `tests/pytest/test_integration.py` across all four mutually exclusive execution paths with real `TOOLS` and `FakeRpc`.
 
 ## Not reviewed
-- **Live test execution (`pytest`)**: Shell commands are prohibited by the review brief, so `tests/test_dag.py` and `tests/test_integration.py` were verified by static inspection rather than running `pytest`.
+- **Live test execution (`pytest`)**: Shell commands are prohibited by the review brief, so `tests/pytest/test_dag.py` and `tests/pytest/test_integration.py` were verified by static inspection rather than running `pytest`.
 - **Internal implementation of `core/`, `tools/`, and `webfetch/`**: Covered by the parallel reviewer per brief instructions (inspected only as needed to verify boundary contracts with `dag`).

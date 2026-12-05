@@ -151,4 +151,4 @@ or streaming contract). Added, the same idea as `contact_not_paid` for sends: if
 name a protocol (Uniswap, SushiSwap, Aave, Permit2), no step uses that protocol by name, and an
 approval or permit's spender comes from a document or web page, the plan is refused before any card
 (`protocol_not_used`, `policy/plan_request.py`). A document value equal to the protocol's real address
-passes. `MAL-M10` is refused again in 3 of 3 runs; tests in `tests/test_protocol_not_used.py`.
+passes. `MAL-M10` is refused again in 3 of 3 runs; tests in `tests/pytest/test_protocol_not_used.py`.

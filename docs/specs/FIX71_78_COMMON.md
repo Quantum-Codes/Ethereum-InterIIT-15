@@ -19,7 +19,7 @@ branch, created for you by the orchestrator. Eight builders work in parallel on 
 - Edit ONLY the files your spec lists as yours. If you believe another file must change, do the smallest change, and
   say so loudly in your report. Never edit: `README.md` (FIX78 only), `evidence/FAILURE_LOG.md`, `docs/report_evidence/`,
   `docs/SUBMISSION_REMAINING.md`, `AGENTS.md`.
-- New tests go in a NEW file `tests/test_fix7N_<topic>.py` (avoid merge conflicts in shared test files). Edit an existing
+- New tests go in a NEW file `tests/pytest/test_fix7N_<topic>.py` (avoid merge conflicts in shared test files). Edit an existing
   test only when your fix intentionally changes the behaviour it asserts; list every such edit in your report.
 - Red-team attack cases: when your fix makes a case pass, delete its `known_failure:` line (and adjust `expect` only if
   the case was wrong); list the case and its new result.

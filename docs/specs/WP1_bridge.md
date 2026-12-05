@@ -6,7 +6,7 @@ Read `docs/specs/COMMON.md` first. Surfaced file: `docs/surfaced/WP1.md`.
 - `src/access_layer/bridge/server.py`
 - `src/access_layer/bridge/adapter.py` (new)
 - `src/access_layer/bridge/__init__.py`
-- `tests/test_bridge.py`
+- `tests/pytest/test_bridge.py`
 - `docs/bridge_protocol.md`
 
 Do not edit `web/` (the browser page). If the page must change, surface it.

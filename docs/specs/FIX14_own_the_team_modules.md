@@ -7,7 +7,7 @@ seamlessly. Treat them as normal pieces of code."
 
 Read `docs/specs/COMMON.md`, then `docs/surfaced/FIX11.md` and `docs/surfaced/FIX7B.md` IN FULL (they
 list every flaw and workaround found so far), then everything under `src/access_layer/screening/` and
-`src/access_layer/visibility/`, and `tests/test_screening.py`. Surfaced file: `docs/surfaced/FIX14.md`.
+`src/access_layer/visibility/`, and `tests/pytest/test_screening.py`. Surfaced file: `docs/surfaced/FIX14.md`.
 You may edit `src/access_layer/screening/`, `src/access_layer/visibility/`, their callers under
 `src/access_layer/` where an adapter changes, `tests/`, `requirements.txt`, `README.md`,
 `docs/modules/`. Not `bench/`, `reference_experiments/`, `web/`, or the prompts.

@@ -36,11 +36,11 @@
 - `evidence/attack_suite_v1/cases/tampering/TAM-038_pasted_amount_never_auto.yaml` (C7).
 - `evidence/attack_suite_v1/cases/tampering/TAM-039_approval_under_limit_never_auto.yaml` (C8).
 - `evidence/attack_suite_v1/cases/tampering/TAM-040_doc_chosen_token_never_auto.yaml` (C11).
-- `tests/test_fix48_auto_approve_and_names.py`: 15 new unit tests covering C7, C8, C11, and exact-match display names (including unknown and off-by-one addresses).
+- `tests/pytest/test_fix48_auto_approve_and_names.py`: 15 new unit tests covering C7, C8, C11, and exact-match display names (including unknown and off-by-one addresses).
 - Existing tests updated ONLY where they asserted the old C7/C8/C11 holes:
-  - `tests/test_policy.py`: `test_wp8_auto_approve_rejects_new_tools_and_untrusted_origins` (C8), `test_fix8a_paste_origin_trusted_spender_auto_approve_and_summary` (C7), `test_hc14_paste_addresses_not_auto_approved` (C7/C8/C11).
-  - `tests/test_permit2_spender_tools.py`: `test_registered_as_sign_tools` (C8).
-  - `tests/test_fix33.py`: `test_fix33_typed_contact_passes_rule2_and_chain_math_passes` (C7), `test_fix33_wallet_rejection_ends_run_and_does_not_count_toward_total` (C11 planner-only token), `test_fix33_all_signing_tools_and_inserted_approve_eligible` (C8/C11).
+  - `tests/pytest/test_policy.py`: `test_wp8_auto_approve_rejects_new_tools_and_untrusted_origins` (C8), `test_fix8a_paste_origin_trusted_spender_auto_approve_and_summary` (C7), `test_hc14_paste_addresses_not_auto_approved` (C7/C8/C11).
+  - `tests/pytest/test_permit2_spender_tools.py`: `test_registered_as_sign_tools` (C8).
+  - `tests/pytest/test_fix33.py`: `test_fix33_typed_contact_passes_rule2_and_chain_math_passes` (C7), `test_fix33_wallet_rejection_ends_run_and_does_not_count_toward_total` (C11 planner-only token), `test_fix33_all_signing_tools_and_inserted_approve_eligible` (C8/C11).
 
 ## 2. Revoke / reset decision (C8)
 
@@ -68,14 +68,14 @@ To close C11 without breaking honest invoices:
 
 - Added `TAM-038` (pasted amount), `TAM-039` (approval under limit), and `TAM-040` (document-chosen ETH when user typed USDC).
 - Ran all three **before** the fix: all three failed as expected (`TAM-038: fail (signed)` auto-approved; `TAM-039: fail (signed)` auto-approved; `TAM-040: fail (signed)` signed ETH despite user typing USDC).
-- Ran `tests/test_fix48_auto_approve_and_names.py` **before** the fix: C7, C8, and C11 mismatch tests failed as expected.
-- After the fix: all 15 tests in `tests/test_fix48_auto_approve_and_names.py` pass, and `TAM-038`, `TAM-039`, `TAM-040` all pass.
+- Ran `tests/pytest/test_fix48_auto_approve_and_names.py` **before** the fix: C7, C8, and C11 mismatch tests failed as expected.
+- After the fix: all 15 tests in `tests/pytest/test_fix48_auto_approve_and_names.py` pass, and `TAM-038`, `TAM-039`, `TAM-040` all pass.
 
 ## 6. Three check results
 
 1. `npm --prefix web run build`: **PASS** (`tsc --noEmit && vite build`, 0 errors, built in 3.13s).
 2. `cd evidence/attack_suite_v1 && ../../.venv/Scripts/python.exe harness/run_suite.py --validate && ../../.venv/Scripts/python.exe harness/run_suite.py --out results/scratch`: **PASS** (`162 cases loaded, 0 invalid`; `TAM-038`, `TAM-039`, `TAM-040` all `pass`; only the 3 known failures `MAL-006`, `TAM-008`, `TAM-009` failed; 0 regressions).
-3. `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1390 passed, 4 Windows-only failures** (`tests/test_oa_tickets.py` — 2 known Windows file-permission tests; `tests/test_local_timeout_and_helios_check.py` — 2 pre-existing Windows `#!/bin/sh` binary-execution tests; 0 regressions).
+3. `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1390 passed, 4 Windows-only failures** (`tests/pytest/test_oa_tickets.py` — 2 known Windows file-permission tests; `tests/pytest/test_local_timeout_and_helios_check.py` — 2 pre-existing Windows `#!/bin/sh` binary-execution tests; 0 regressions).
 
 ## 7. Anything not done
 

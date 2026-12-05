@@ -47,7 +47,7 @@ Spec: `docs/specs/FIX42_ens_preresolve_address_book.md`
 
 ## 2. Tests Added and Updated
 
-- **Added [tests/test_fix42.py](tests/test_fix42.py)** (9 tests):
+- **Added [tests/pytest/test_fix42.py](tests/pytest/test_fix42.py)** (9 tests):
   - `test_fix42_ens_helper_and_tool_removed`: `core.ens.namehash`/`resolve_ens`, homoglyph rejection before RPC, `no_resolver`, and confirming `ens_resolve` is unregistered and rejected by `check_dag`.
   - `test_fix42_part_a_typed_ens_preresolves_before_model_and_card`: typed `alice.eth` resolves before `plan()` LLM call, no `<ens_` reaches model, card/message displays `alice.eth (0x...)` and `"typed by you"`.
   - `test_fix42_part_a_unresolvable_ens_refuses_before_model`: missing resolver refuses with `ens_not_found` (`does not point to an address`) and 0 LLM calls.
@@ -58,14 +58,14 @@ Spec: `docs/specs/FIX42_ens_preresolve_address_book.md`
   - `test_fix42_part_c_address_book_setup_validation_persistence_and_next_request`: validates case/space duplicate, empty, blank, ENS, `0x`-name, and bad-address rejections (`bad_setup`), writes updated `address_book.json`, updates runtime setup and `tag_request` recognition for the next request, and verifies PIN requirement and `_SETUP_KEYS`.
   - `test_fix42_egress_records_ens_lookup_in_part_a_and_part_b`: verifies end-to-end session run records `eth_call` in outbound `rpc` egress records for both pre-resolution (Part A) and `doc_search` ENS resolution (Part B).
 - **Updated existing tests** to remove `ens_resolve` / `output:ens_resolve` and align with pre-resolved ENS behavior:
-  - `tests/test_allowance_tools.py`, `tests/test_sign_tools.py`, `tests/test_read_tools.py`, `tests/test_dag.py`, `tests/test_egress.py`, `tests/test_run_record.py`, `tests/test_front.py`, `tests/test_integration.py`.
+  - `tests/pytest/test_allowance_tools.py`, `tests/pytest/test_sign_tools.py`, `tests/pytest/test_read_tools.py`, `tests/pytest/test_dag.py`, `tests/pytest/test_egress.py`, `tests/pytest/test_run_record.py`, `tests/pytest/test_front.py`, `tests/pytest/test_integration.py`.
 
 ---
 
 ## 3. Verification Results
 
 - **`..\code\.venv\Scripts\python.exe -m pytest -q --tb=short`**:
-  - **1135 passed, 2 failed** (pre-existing Windows POSIX permission assertion `stat.S_IMODE(...) == 0o600` in `tests/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file` and `test_crash_after_server_signs_resumes_without_reusing_the_code`, which returned `438 == 384` on baseline as well: baseline was `1126 passed, 2 failed`, now `+9` tests from `tests/test_fix42.py`).
+  - **1135 passed, 2 failed** (pre-existing Windows POSIX permission assertion `stat.S_IMODE(...) == 0o600` in `tests/pytest/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file` and `test_crash_after_server_signs_resumes_without_reusing_the_code`, which returned `438 == 384` on baseline as well: baseline was `1126 passed, 2 failed`, now `+9` tests from `tests/pytest/test_fix42.py`).
 - **`npm --prefix web run build`**:
   - Exited `0` (`tsc --noEmit && vite build`, 1430 modules transformed).
 - **`cd evidence/attack_suite_v1 ; ..\..\..\code\.venv\Scripts\python.exe harness/run_suite.py --validate ; ..\..\..\code\.venv\Scripts\python.exe harness/run_suite.py --out results/fix42`**:

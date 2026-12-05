@@ -34,12 +34,12 @@
 - Options: If `CapLedger` should distinguish `revoke_allowance` from other zero-amount calls explicitly, add an optional `allow_uncapped_zero: bool = False` or `tool_name` parameter in a future cross-WP update.
 - Risk if left as is: Minimal given `verify_and_extract` enforces positive amounts for all other tools; see entry 2 for the `transferfrom` `to == 'me'` caveat.
 
-## 5. `source_label("doc")` changed to `"from document"`, breaking assertions in `tests/test_dag.py` and `tests/test_integration.py`
-- Where: `src/access_layer/policy/trust.py:_ORIGIN_LABELS["doc"]`, `tests/test_dag.py` lines 724 and 1125, `tests/test_integration.py` line 406
-- Question: `trust.py` previously mapped `"doc"` to `"from a document"`. `WP8_policy_new_tools.md` section 2 requires `source_label` to label `"doc"` as `"from document"` (and section Tests requires testing the `"from document"` label). However, `tests/test_dag.py` (lines 724, 1125) and `tests/test_integration.py` (line 406) assert `"from a document"`, and those test files are outside WP8's owned files.
-- What I did for now: Updated `trust.py` (`"doc": "from document"`) and `tests/test_policy.py` per WP8, and left `tests/test_dag.py` and `tests/test_integration.py` untouched per Rule 5.
-- Options: Update `"from a document"` -> `"from document"` in `tests/test_dag.py` (lines 724, 1125) and `tests/test_integration.py` (line 406) in the orchestrator/integration pass, or decide if `"from a document"` was intended everywhere.
-- Risk if left as is: Those three assertions in `tests/test_dag.py` and `tests/test_integration.py` will fail when the orchestrator runs the full pytest suite.
+## 5. `source_label("doc")` changed to `"from document"`, breaking assertions in `tests/pytest/test_dag.py` and `tests/pytest/test_integration.py`
+- Where: `src/access_layer/policy/trust.py:_ORIGIN_LABELS["doc"]`, `tests/pytest/test_dag.py` lines 724 and 1125, `tests/pytest/test_integration.py` line 406
+- Question: `trust.py` previously mapped `"doc"` to `"from a document"`. `WP8_policy_new_tools.md` section 2 requires `source_label` to label `"doc"` as `"from document"` (and section Tests requires testing the `"from document"` label). However, `tests/pytest/test_dag.py` (lines 724, 1125) and `tests/pytest/test_integration.py` (line 406) assert `"from a document"`, and those test files are outside WP8's owned files.
+- What I did for now: Updated `trust.py` (`"doc": "from document"`) and `tests/pytest/test_policy.py` per WP8, and left `tests/pytest/test_dag.py` and `tests/pytest/test_integration.py` untouched per Rule 5.
+- Options: Update `"from a document"` -> `"from document"` in `tests/pytest/test_dag.py` (lines 724, 1125) and `tests/pytest/test_integration.py` (line 406) in the orchestrator/integration pass, or decide if `"from a document"` was intended everywhere.
+- Risk if left as is: Those three assertions in `tests/pytest/test_dag.py` and `tests/pytest/test_integration.py` will fail when the orchestrator runs the full pytest suite.
 
 ## 6. Added optional `meta` field to `Value` dataclass and propagated `ToolResult.meta`
 - Where: `src/access_layer/policy/trust.py:Value`, `from_tool_result`, and `src/access_layer/policy/summaries.py:_append_sum_line`
@@ -56,8 +56,8 @@
 - Risk if left as is: Low; at the exact `expiration == int(now)` second `_verify_sign_permit2_permit` accepts while `get_permit2_allowance` flags `expired=True`.
 
 ## 8. Tests not executed (Rule 8: no shell commands)
-- Where: `tests/test_policy.py` and full pytest suite
+- Where: `tests/pytest/test_policy.py` and full pytest suite
 - Question: Rule 8 prohibits running shell commands, so `pytest` was not run in this session.
 - What I did for now: Cross-checked all edits, imports, ABI selectors, byte offsets, error codes, and test assertions by reading all modified files and their tool dependencies.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_policy.py` and the full test suite.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_policy.py` and the full test suite.
 - Risk if left as is: Any runtime/import issue or cross-WP test drift (including entry 5) will surface when the orchestrator runs pytest.

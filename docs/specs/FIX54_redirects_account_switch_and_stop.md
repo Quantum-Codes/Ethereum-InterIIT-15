@@ -63,7 +63,7 @@ the user threw away must never show a new approval card, ask MetaMask to sign, o
 
 ## Tests to write first (each must fail before your fix where it is a bug; say which in the report)
 
-- C12 (no network; fake openers like `tests/test_net_transport.py`): own-IP allowed for A, A redirects to B → B is not
+- C12 (no network; fake openers like `tests/pytest/test_net_transport.py`): own-IP allowed for A, A redirects to B → B is not
   fetched directly, error names B; Tor path redirect A → B → both A and B notified with route "tor"; same-host redirect
   unchanged.
 - C15: account change while a prompt is queued → the prompt is cancelled and never planned; auto-approve totals do not
@@ -79,8 +79,8 @@ npm --prefix web run build
 cd evidence/attack_suite_v1 && ../../.venv/Scripts/python.exe harness/run_suite.py --validate && ../../.venv/Scripts/python.exe harness/run_suite.py --out results/scratch
 ```
 
-Known failures that are not regressions: `tests/test_oa_tickets.py` (2 tests), 2 Helios tests in
-`tests/test_local_timeout_and_helios_check.py`, and attack cases MAL-006, TAM-008, TAM-009. While the other agent and the
+Known failures that are not regressions: `tests/pytest/test_oa_tickets.py` (2 tests), 2 Helios tests in
+`tests/pytest/test_local_timeout_and_helios_check.py`, and attack cases MAL-006, TAM-008, TAM-009. While the other agent and the
 team lead's session are editing, a failure in a test that covers only their files (keystore/secrets/PIN file, swap or
 spender verification) may be theirs: say so in the report instead of fixing it.
 

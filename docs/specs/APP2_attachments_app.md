@@ -5,12 +5,12 @@ Surfaced file: `docs/surfaced/APP2.md`. Then read `docs/specs/APP1_page_app.md` 
 files), `docs/specs/FRONT2_option_c_planner.md` (implemented; its "Fixed interface" is what you call),
 `docs/specs/WP6A_doc_search.md`, `docs/bridge_protocol.md`, every file in `src/access_layer/app/`,
 `src/access_layer/bridge/`, `src/access_layer/runner/`, `src/access_layer/front/__init__.py`,
-`src/access_layer/webfetch/__init__.py`, `tests/test_app.py`,
-`tests/test_bridge.py`, `tests/test_runner.py`.
+`src/access_layer/webfetch/__init__.py`, `tests/pytest/test_app.py`,
+`tests/pytest/test_bridge.py`, `tests/pytest/test_runner.py`.
 
 ## Files you own (touch nothing else)
 - `src/access_layer/app/*`, `src/access_layer/bridge/*`, `src/access_layer/runner/*`
-- `tests/test_app.py`, `tests/test_bridge.py`, `tests/test_runner.py`
+- `tests/pytest/test_app.py`, `tests/pytest/test_bridge.py`, `tests/pytest/test_runner.py`
 - `docs/bridge_protocol.md`, `docs/modules/app.md`, `docs/modules/bridge.md`, `docs/modules/runner.md`
 - `README.md`, `examples/app_settings.json`
 

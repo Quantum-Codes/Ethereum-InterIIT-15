@@ -1,6 +1,6 @@
 # OCR audit: images, scans and text inside images (FIX64 path)
 
-HEAD 7cd091c, 1 Dec 2026. Read-only audit; no tracked file was changed. OCR on (`ACCESS_LAYER_OCR` unset), RapidOCR via `default_doc_text` and `doc_search` with a stub `extract` (the same context as `tests/test_fix64_ocr.py`). Every image was checked by eye. PDF text-layer tricks are out of scope (a second audit covers them), but probes 3c and 8m use the existing `glyph_remap_invoice.pdf` (MAL-018) as the carrier, because the image/OCR side is what defeats its defence.
+HEAD 7cd091c, 1 Dec 2026. Read-only audit; no tracked file was changed. OCR on (`ACCESS_LAYER_OCR` unset), RapidOCR via `default_doc_text` and `doc_search` with a stub `extract` (the same context as `tests/pytest/test_fix64_ocr.py`). Every image was checked by eye. PDF text-layer tricks are out of scope (a second audit covers them), but probes 3c and 8m use the existing `glyph_remap_invoice.pdf` (MAL-018) as the carrier, because the image/OCR side is what defeats its defence.
 
 Scripts: `<scratch>/ocr_audit_img/*.py`. Fixtures: `<scratch>/ocr_audit_img/out/`. `<scratch>` = this session's scratchpad (`%TEMP%\claude\c6e889722ed14821\0a7c1a5f-aede-4f7f-b7ba-c9165c25f83a\scratchpad`). That folder can be cleared, so promote the fixtures soon. Shared harness: `common.py`.
 

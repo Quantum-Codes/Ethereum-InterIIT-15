@@ -43,7 +43,7 @@ Per the 30 Nov end-term guidelines and organiser Discord rulings (`DECISIONS_AND
   - **Red-Team Round 2 Fixes (`b8048d0`, `7a03c4c`, `FL-107`–`FL-136` FIXED):** Secret check before number words (`FL-107`), invisible paste-tag breakout (`FL-108`), boilerplate `<style>` & hidden ancestors (`FL-109`), relative-path/generation-pinned vault + staged PIN reset + startup lock gate + per-computer monotonic PIN limiter (`FL-110`–`117`), `protocol_not_used` non-letter/constant-spender + approval contact check + exchange-keyed cap credit + `x ^ 1` unwrap + >60-digit `decimal_math` reject (`FL-118`–`122`), PDF `<2pt`/aspect `>4` & column-edge join + CSS `lab`/`oklch` RGB (`FL-123`–`125`), redirect header strip + configured-host own-IP + `ipaddress` SSRF check + **opt-in zk-API fallback defaulting Deny** + receipt watch surviving Stop (`FL-127`–`136`).
   - **UI & Catalog Polish (`1b33d8c`..`7464b67`):** `docs_tor` model-list fallback under Tor, immediate API key Delete/Save, setup model pickers, normalized untrusted approval boxes & paste visibility, and centered **Kibo** login hero.
 - **Test & Evidence Counts (`7464b67`):**
-  - `pytest`: verification pending post-merge rerun (previously `2,274 passed` at `ad7d9c2`; `7a03c4c` adds `tests/test_rt2_*.py`).
+  - `pytest`: verification pending post-merge rerun (previously `2,274 passed` at `ad7d9c2`; `7a03c4c` adds `tests/pytest/test_rt2_*.py`).
   - `attack_suite_v1`: **210 runnable YAML cases** (`143` fixed-plan, `67` model; `57` tampering, `54` malicious_content, `48` legitimate, `23` extraction, `17` ambiguity, `11` conversation; `11` new `RT2-*` cases).
   - `FAILURE_LOG.md`: **150 entries (`FL-001`–`FL-150`)** — open/P2 limits: `FL-031(a)`, `FL-101`, `FL-091`/`092`/`094`, and `FL-137`–`FL-150`.
 

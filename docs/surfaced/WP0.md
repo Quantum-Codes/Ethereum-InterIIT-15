@@ -20,7 +20,7 @@
 
 ## `ToolResult.origins` validation and consistency with `ToolResult.trusted`
 - Where: `src/access_layer/core/contracts.py:ToolResult`, `docs/specs/WP0_contracts.md` (`ToolResult`)
-- Question: The spec adds `origins: set[str] = set()` to `ToolResult` referencing `COMMON` vocabulary, and keeps `trusted`, but does not specify (a) whether unknown origin names in `ToolResult.origins` should raise `ModuleError` (or what module/code), or (b) whether `ToolResult.trusted` must be derived from or consistent with `ToolResult.origins`. Note that existing tools (`check_registry`, `get_bal`, `websearch`, `send`) and `tests/test_dag.py` construct `ToolResult` without `origins` (relying on default `set()`), and `check_registry` sets `trusted=True` with default `origins=set()`.
+- Question: The spec adds `origins: set[str] = set()` to `ToolResult` referencing `COMMON` vocabulary, and keeps `trusted`, but does not specify (a) whether unknown origin names in `ToolResult.origins` should raise `ModuleError` (or what module/code), or (b) whether `ToolResult.trusted` must be derived from or consistent with `ToolResult.origins`. Note that existing tools (`check_registry`, `get_bal`, `websearch`, `send`) and `tests/pytest/test_dag.py` construct `ToolResult` without `origins` (relying on default `set()`), and `check_registry` sets `trusted=True` with default `origins=set()`.
 - What I did for now: Allowed empty `set()` as default, validated any elements present in `ToolResult.origins` against `ALLOWED_ORIGINS` (raising `ModuleError("core.contracts", "bad_origin", ...)` on unknown strings), and kept `trusted` independent of `origins`.
 - Options:
   - Validate `ToolResult.origins` against `ALLOWED_ORIGINS` and allow empty `set()` (current): catches typos while keeping all existing tools working.
@@ -69,9 +69,9 @@
 - Risk if left as is: If any caller passes raw `dict[str, Any]` values from an untrusted source into `check_dag`/`run_dag`, `dict_map` will silently mark them `trusted=True`.
 
 ## Untested checks (Rule 8: no shell commands)
-- Where: `tests/test_contracts.py` and existing test suite (`tests/test_dag.py`, `tests/test_bridge.py`)
+- Where: `tests/pytest/test_contracts.py` and existing test suite (`tests/pytest/test_dag.py`, `tests/pytest/test_bridge.py`)
 - Question: Because shell commands are forbidden for this agent, `pytest` could not be executed after making WP0 changes.
 - What I did for now: Carefully verified imports, Pydantic v2 validators, and compatibility with existing tests by static inspection.
 - Options:
-  - Orchestrator runs `.venv/Scripts/python.exe -m pytest -q` to verify `tests/test_contracts.py` and all existing tests pass.
+  - Orchestrator runs `.venv/Scripts/python.exe -m pytest -q` to verify `tests/pytest/test_contracts.py` and all existing tests pass.
 - Risk if left as is: Any runtime/Pydantic-version discrepancy (e.g., validator signatures or exception propagation) would remain undetected until the orchestrator runs the test suite.

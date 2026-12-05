@@ -19,7 +19,7 @@
 - `web/src/components/NoInternetOverlay.tsx`, `web/src/components/HeaderBar.tsx`, `web/src/components/HeaderBar.css`: added "Continue offline" button and local-mode note, persistent clickable "Offline" indicator (icon + word) in `HeaderBar` and fixed top-right pill when dismissed, using only `navigator.onLine` and `online`/`offline` events (no network probes).
 
 ## Tests added
-- `tests/test_fix77_page_ui.py` (39 test cases): source-contract tests for F-1, F-2, F-3, H-3, plus Python unit tests for `_parse_address_book_setup` covering length, bidi/zero-width chars, `0x` hex, reserved labels, and NFKC duplicates.
+- `tests/pytest/test_fix77_page_ui.py` (39 test cases): source-contract tests for F-1, F-2, F-3, H-3, plus Python unit tests for `_parse_address_book_setup` covering length, bidi/zero-width chars, `0x` hex, reserved labels, and NFKC duplicates.
 - No existing tests edited.
 
 ## Checks & counts

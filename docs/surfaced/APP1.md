@@ -3,7 +3,7 @@
 ## 1. Page Deny (`status="rejected"`) cancels the run as `tx_failed` (`status="failed"`), not `status="denied"`
 - Where: `src/access_layer/dag/executor.py:_run_signing_step` (lines 226-233) & `run_dag` (lines 455-460) vs `docs/specs/APP1_page_app.md` ("App loop" item 3)
 - Question: When the user clicks Deny on the page (or rejects in the extension wallet), `submit()` returns `{"status": "rejected", ...}`. `dag/executor.py` treats any `status != "success"` from `submit()` as `ModuleError("dag.executor", "tx_failed", ...)` and sets `RunReport.status[nid] = "failed"` (rather than `"denied"`), though it DOES cancel the whole run so no later signing node is submitted. Should `dag/executor.py` map `receipt.get("status") == "rejected"` to `_StepDenied` / `status="denied"`?
-- What I did for now: Kept `dag/executor.py` untouched (as required by APP1), kept `approve` returning `True` without terminal prompts, verified in `tests/test_app.py::test_deny_cancels_whole_run` that a `rejected` result cancels the whole run and never submits a second signing node, and added `@pytest.mark.xfail(..., strict=True)` test `tests/test_app.py::test_deny_marks_status_denied` asserting `status == "denied"`.
+- What I did for now: Kept `dag/executor.py` untouched (as required by APP1), kept `approve` returning `True` without terminal prompts, verified in `tests/pytest/test_app.py::test_deny_cancels_whole_run` that a `rejected` result cancels the whole run and never submits a second signing node, and added `@pytest.mark.xfail(..., strict=True)` test `tests/pytest/test_app.py::test_deny_marks_status_denied` asserting `status == "denied"`.
 - Options: (a) Update `dag/executor.py` so `receipt.get("status") == "rejected"` raises `_StepDenied` (recording `status="denied"` and `cancel_reason="denied"`); (b) Keep `"failed"` / `"tx_failed"` for all non-`"success"` bridge results.
 - Risk if left as is: User-initiated Deny in the browser UI is reported as `"failed"` (`dag.executor.tx_failed`) instead of `"denied"` in `RunReport`, node statuses, and the `status` `error` banner.
 
@@ -64,10 +64,10 @@
 - Risk if left as is: Stop cannot be clicked during the brief gap between clicking Run and receiving the initial `tagging` status message.
 
 ## 10. Checks and live integrations not executed in this session
-- Where: `tests/test_bridge.py`, `tests/test_app.py`, `web/src/main.ts`, `src/access_layer/app/__main__.py`
-- Question: Per `COMMON.md` rules 6 and 8, no shell commands (`pytest`, `tsc --noEmit`, `vite build`), real Anvil node, browser extension wallet, or live LLM API calls were run. `src/access_layer/front/` (`__init__.py`, `tagger.py`, `llm.py`, `planner.py`) is now present and its interface was verified by inspection against `app/session.py` and `app/__main__.py`, plus a fake-LLM integration test in `tests/test_app.py::test_session_with_real_front_interface`.
-- What I did for now: Verified all protocol, bridge, session, settings, cancellation, secret-redaction, and `front` interface wiring in `tests/test_bridge.py` and `tests/test_app.py` using `FakeRpc`, fake `LlmCall`, fake callables, and loopback fake WebSocket pages, plus static DOM/CSP checks on `web/`.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_bridge.py tests/test_app.py`, runs `npm --prefix web run build`, and tests `python -m access_layer.app --settings examples/app_settings.json` end-to-end against Anvil + `npm run dev` + browser wallet.
+- Where: `tests/pytest/test_bridge.py`, `tests/pytest/test_app.py`, `web/src/main.ts`, `src/access_layer/app/__main__.py`
+- Question: Per `COMMON.md` rules 6 and 8, no shell commands (`pytest`, `tsc --noEmit`, `vite build`), real Anvil node, browser extension wallet, or live LLM API calls were run. `src/access_layer/front/` (`__init__.py`, `tagger.py`, `llm.py`, `planner.py`) is now present and its interface was verified by inspection against `app/session.py` and `app/__main__.py`, plus a fake-LLM integration test in `tests/pytest/test_app.py::test_session_with_real_front_interface`.
+- What I did for now: Verified all protocol, bridge, session, settings, cancellation, secret-redaction, and `front` interface wiring in `tests/pytest/test_bridge.py` and `tests/pytest/test_app.py` using `FakeRpc`, fake `LlmCall`, fake callables, and loopback fake WebSocket pages, plus static DOM/CSP checks on `web/`.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_bridge.py tests/pytest/test_app.py`, runs `npm --prefix web run build`, and tests `python -m access_layer.app --settings examples/app_settings.json` end-to-end against Anvil + `npm run dev` + browser wallet.
 - Risk if left as is: TypeScript compilation errors or live browser/wallet/LLM UI issues remain unverified until the orchestrator runs the suite and manual browser flow.
 
 ## 11. Loopback host check asymmetry between `app/session.py` and `front/llm.py`
@@ -94,8 +94,8 @@
 - Risk if left as is: Cosmetic only — users see "Approval required" above the "Auto-approved by session policy" badge while the wallet confirmation popup is open.
 
 ### 3. Tests and TypeScript build not executed in this session
-- Where: `tests/test_dag.py`, `tests/test_app.py`, `tests/test_bridge.py`, `web/src/main.ts`
+- Where: `tests/pytest/test_dag.py`, `tests/pytest/test_app.py`, `tests/pytest/test_bridge.py`, `web/src/main.ts`
 - Question: Per `COMMON.md` rule 8 (no shell commands), `pytest` and `tsc` / `vite build` were not run in this session.
 - What I did for now: Verified logic, types, and existing tests by reading the edited files and `app/session.py` / `policy/`.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_dag.py tests/test_app.py tests/test_bridge.py` and `npm --prefix web run build` (plus manual browser wallet verification for auto-approved vs manual requests).
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_dag.py tests/pytest/test_app.py tests/pytest/test_bridge.py` and `npm --prefix web run build` (plus manual browser wallet verification for auto-approved vs manual requests).
 - Risk if left as is: Unexecuted test/build checks remain unverified until the orchestrator runs them.

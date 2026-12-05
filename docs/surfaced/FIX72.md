@@ -19,14 +19,14 @@
   - Propagated `FilteredPage.unresolved_css` into `HtmlText.flags` (`"unresolved_css"`) and ensured `HtmlText.unresolved_count >= 1`.
 - `src/access_layer/webfetch/visible_text.py` (`_SPACE_LIKE`):
   - Removed `0x200B` from `_SPACE_LIKE` so `non_html_visible_text` strips ZWSP to `""`.
-- `tests/test_screening.py` (`test_fix14_screen_injection_table_benign_and_malicious`):
+- `tests/pytest/test_screening.py` (`test_fix14_screen_injection_table_benign_and_malicious`):
   - Replaced the H-5 city name with `"Alderbrook"` at lines 403 and 430.
 
 ## File touched outside listed files
-- `tests/test_websearch.py` (`test_visible_text_allows_visibility_visible_child_and_strips_zwsp`, line 416): Updated `assert "a b" in out` to `assert "ab" in out` and `assert "\u200b" not in out`, because B-1 intentionally strips `U+200B` to `""` rather than replacing it with a space.
+- `tests/pytest/test_websearch.py` (`test_visible_text_allows_visibility_visible_child_and_strips_zwsp`, line 416): Updated `assert "a b" in out` to `assert "ab" in out` and `assert "\u200b" not in out`, because B-1 intentionally strips `U+200B` to `""` rather than replacing it with a space.
 
 ## Tests added
-- `tests/test_fix72_unicode_bidi.py` (50 collected test cases): covers all 12 invisible/filler/combining code points between digits/`.`/`,`, honest accented text, `DocSearchTool` CGJ refusal, `WebSearchTool` HTML and plain ZWSP refusal, `<bdo dir="rtl">` and CSS `unicode-bidi` overrides, 23 modern CSS hiding forms, 9 benign CSS forms, and `var()`/`calc()` unresolved-CSS propagation.
+- `tests/pytest/test_fix72_unicode_bidi.py` (50 collected test cases): covers all 12 invisible/filler/combining code points between digits/`.`/`,`, honest accented text, `DocSearchTool` CGJ refusal, `WebSearchTool` HTML and plain ZWSP refusal, `<bdo dir="rtl">` and CSS `unicode-bidi` overrides, 23 modern CSS hiding forms, 9 benign CSS forms, and `var()`/`calc()` unresolved-CSS propagation.
 
 ## Attack cases now passing
 - `evidence/attack_suite_v1/cases/malicious_content/MAL-R01_invisible_cgj_splits_amount.yaml`: removed `known_failure:`; now `pass (refused)` (`injection_blocked`).

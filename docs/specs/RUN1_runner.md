@@ -13,7 +13,7 @@ document handling. This is a developer tool for the first real run; it is not th
 - `src/access_layer/runner/__init__.py`, `src/access_layer/runner/__main__.py`, `src/access_layer/runner/run.py`
 - `examples/send_eth/dag.yaml`, `examples/send_eth/dict.json`, `examples/send_eth/address_book.json`,
   `examples/send_eth/policy.json`
-- `tests/test_runner.py`
+- `tests/pytest/test_runner.py`
 - `docs/modules/runner.md` (same nine-section structure as the other files in `docs/modules/`)
 - `docs/surfaced/RUN1.md`
 
@@ -62,7 +62,7 @@ confirm it against Anvil's own output). The DAG follows the conventions in
 `docs/specs/reference_dag.yaml`: resolve the name with `check_registry`, then `send`. The policy file has an
 ETH cap comfortably above 0.1 and auto-approval limit 0 (so the approval prompt is exercised).
 
-## Tests (`tests/test_runner.py`, fakes only)
+## Tests (`tests/pytest/test_runner.py`, fakes only)
 Each numbered behaviour above that can fail gets a test: bad file, non-local rpc, unreachable rpc, wallet
 never connects, chain mismatch, deny answer cancels and no request is submitted, `y` approves and the fake
 submitter receives exactly one request, exit code 0/1, bridge stopped on error, the example files load and

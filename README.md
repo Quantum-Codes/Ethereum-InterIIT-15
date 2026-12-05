@@ -99,7 +99,7 @@ Add `setup --model` and `start --llama` for the local Gemma model, `--searxng` f
 To start again from scratch on this computer (forget stored API keys and the PIN), stop Kibo and run `python source/launch.py fresh-start`.
 
 ### Prerequisites & Quick Checks
-- **Python 3.13** (`source/requirements.txt` pins top-level dependencies; `source/requirements.lock.txt` via `pip install -r source/requirements.lock.txt` provides the exact tested environment including transitive packages [`FIX84`]; see also `tests/test_fix83_open_rows.py` and `tests/test_fix84_fresh_machine.py`)
+- **Python 3.13** (`source/requirements.txt` pins top-level dependencies; `source/requirements.lock.txt` via `pip install -r source/requirements.lock.txt` provides the exact tested environment including transitive packages [`FIX84`]; see also `tests/pytest/test_fix83_open_rows.py` and `tests/pytest/test_fix84_fresh_machine.py`)
 - **Node.js 18+**
 - **Attack suite:** `tests/bench/attack_suite_v1`, 212 cases: 152 fixed-plan, 60 model (fixed-plan cases need no model or chain)
 

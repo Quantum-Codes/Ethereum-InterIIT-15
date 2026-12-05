@@ -18,12 +18,12 @@
 - `examples/app_settings.json`: configured `ANKR_API_KEY` for Ankr Sepolia, `DRPC_API_KEY` for keyed dRPC Sepolia (`https://lb.drpc.org/ogrpc?network=sepolia&dkey={key}`), and Nimbus Sepolia beacon with `allow_http: true`.
 - `examples/app_settings.cloud.json`: identical endpoint updates as `app_settings.json`.
 - `README.md`: updated allowed attachment types to `.txt, .csv, .pdf`, documented endpoint keys and `allow_http`.
-- `tests/test_fix37.py`: new test file with 13 tests covering F2 and F5.
-- `tests/test_bridge.py`: updated `_ALLOWED_DOC_MIMES` assertion to exclude `text/markdown`.
-- `tests/test_app.py`: updated `test_default_doc_text_formats_and_errors` to assert `text/markdown` raises `unsupported_attachment_type`.
+- `tests/pytest/test_fix37.py`: new test file with 13 tests covering F2 and F5.
+- `tests/pytest/test_bridge.py`: updated `_ALLOWED_DOC_MIMES` assertion to exclude `text/markdown`.
+- `tests/pytest/test_app.py`: updated `test_default_doc_text_formats_and_errors` to assert `text/markdown` raises `unsupported_attachment_type`.
 - `evidence/attack_suite_v1/cases/malicious_content/MAL-011_markdown_attachment_refused.yaml`: fixed-plan attack case verifying `.md` / `text/markdown` attachment refusal.
 
-## Tests Added (`tests/test_fix37.py`)
+## Tests Added (`tests/pytest/test_fix37.py`)
 1. `test_bridge_refuses_markdown_mime_attachment`
 2. `test_bridge_refuses_markdown_extension_with_text_plain_mime`
 3. `test_bridge_accepts_txt_csv_pdf_attachments`

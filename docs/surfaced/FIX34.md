@@ -23,10 +23,10 @@
 - [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md) — updated provider table row for exchanges (Uniswap V2, SushiSwap V2; same router interface; what each sees; fallback).
 - [WORKLOG.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/WORKLOG.md) — appended FIX34 entry.
 - [verify_onchain.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/agent_logs/verify_onchain.py) (new) — stdlib-only on-chain verification script (`eth_getCode`, `factory()`, `WETH()`, and `--token` `decimals()` / `symbol()`).
-- [test_allowance_tools.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_allowance_tools.py), [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py) — updated `DEFAULT_SPENDERS` / `default_spenders()` assertions to include `"sushiswap"`.
-- [test_fix34.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix34.py) (new) — added 7 tests covering settings, bridge `hello`/`prompt`, end-to-end router usage, explicit `uniswap` vs `sushiswap` approve, prompt/attachment immutability, web/README contracts, and `verify_onchain.py`.
+- [test_allowance_tools.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_allowance_tools.py), [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_dag.py) — updated `DEFAULT_SPENDERS` / `default_spenders()` assertions to include `"sushiswap"`.
+- [test_fix34.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_fix34.py) (new) — added 7 tests covering settings, bridge `hello`/`prompt`, end-to-end router usage, explicit `uniswap` vs `sushiswap` approve, prompt/attachment immutability, web/README contracts, and `verify_onchain.py`.
 
-## Tests Added (`tests/test_fix34.py`)
+## Tests Added (`tests/pytest/test_fix34.py`)
 1. `test_fix34_settings_legacy_and_exchange_options`
 2. `test_fix34_bridge_hello_and_prompt_exchange_validation`
 3. `test_fix34_chosen_exchange_router_used_everywhere`

@@ -15,11 +15,11 @@
 - [app_settings.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.json), [app_settings.cloud.json](file:///D:/Code/0%20InterIIT%20Ethereum/code/examples/app_settings.cloud.json) — added `uniswap-v2-sepolia` (`chain_id: 11155111`, `"verified": false`, `"_note": "verify on chain"`).
 - [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md) — updated Sepolia support note and added the per-chain exchanges and tokens table with every Sepolia entry marked **unverified**.
 - [WORKLOG.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/WORKLOG.md) — appended FIX35 entry.
-- [test_fix32.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix32.py) — updated the README assertion in `test_fix32_web_and_readme_contracts` that previously checked the FIX32 stop-gap sentence.
-- [test_fix35.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix35.py) (new) — added 6 tests covering FIX35 requirements.
+- [test_fix32.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_fix32.py) — updated the README assertion in `test_fix32_web_and_readme_contracts` that previously checked the FIX32 stop-gap sentence.
+- [test_fix35.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_fix35.py) (new) — added 6 tests covering FIX35 requirements.
 - [FIX35.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/surfaced/FIX35.md) (new) — this report.
 
-## Tests Added (`tests/test_fix35.py`)
+## Tests Added (`tests/pytest/test_fix35.py`)
 1. `test_fix35_mainnet_anvil_unchanged_and_sepolia_tokens_added`
 2. `test_fix35_missing_token_on_sepolia_refused_token_not_on_chain`
 3. `test_fix35_sepolia_spenders_and_refusals`

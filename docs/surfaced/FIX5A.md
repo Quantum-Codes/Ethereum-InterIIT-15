@@ -3,7 +3,7 @@
 ## Can a condition say "already expired" with today's grammar?
 - Where: `dag/static_checks.py` (checks 4 and 8), `dag/parser.py`, `tools/math.py`; spec section "Surface".
 - Question: which literals and operand kinds does a condition accept, and can `<output_k> <= 0` be written?
-- What I did for now: nothing; the grammar is unchanged. Facts, each pinned by a test in `tests/test_dag.py`
+- What I did for now: nothing; the grammar is unchanged. Facts, each pinned by a test in `tests/pytest/test_dag.py`
   (`test_fix5a_condition_grammar_facts_for_already_expired`, `test_fix5a_expired_condition_runs_with_signed_seconds`):
   - A condition is `math(<operand> <op> <operand>)`, op in `> >= < <= == !=`, exactly two operands, and it
     needs its complementary partner node (cond_pairing).
@@ -79,7 +79,7 @@
 - Where: `prompts/parts/one_dag_rules.txt`, `prompts/one_model.txt` (regenerated as head + rules, bytes).
 - What I did: table line with `display=string`; one rule line; Example 9 now uses `'yes'` in an `ask_user`
   question (and its wording says "time left"); new Example 10 (condition with `'no'`, `< <number_1>` pair, user
-  typed number). `tests/test_front.py` expects examples 1..10. `two_model_*` and `builder_*` prompts were not touched
+  typed number). `tests/pytest/test_front.py` expects examples 1..10. `two_model_*` and `builder_*` prompts were not touched
   (out of scope), so they do not mention the fourth argument yet.
 - Risk if left as is: the two-model prompts still teach the three-argument form and would fail `arg_count`.
 

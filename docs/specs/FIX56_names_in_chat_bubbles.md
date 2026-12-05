@@ -22,8 +22,8 @@ the network name such as "Sepolia").
   names (`ens_by_address=` is never passed today).
 
 ## What to do
-1. Reproduce first, as tests (`tests/test_fix56_bubble_names.py`), calling `build_messages` (look at
-   `tests/test_fix39_messages.py` and `tests/test_fix48_auto_approve_and_names.py` for how to build `nodes`,
+1. Reproduce first, as tests (`tests/pytest/test_fix56_bubble_names.py`), calling `build_messages` (look at
+   `tests/pytest/test_fix39_messages.py` and `tests/pytest/test_fix48_auto_approve_and_names.py` for how to build `nodes`,
    `report`, `entries`). For EVERY signing tool message branch in `_build_signing_message` (send, approve,
    revoke_allowance, swap, swap_and_send, permit, sign_permit2_permit, set_permit2_allowance,
    approve_permit2, transferfrom, permit2_transferfrom, and the `.approve` / `.reset` sub-steps) and EVERY

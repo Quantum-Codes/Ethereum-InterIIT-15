@@ -29,8 +29,8 @@
 - Risk if left as is: Dropping text while the caret sits inside an existing `<paste>...</paste>` block is refused even if the user dropped onto text outside the block, until the caret is moved outside.
 
 ## 5. Build and test verification
-- Where: `web/`, `tests/test_bridge.py::test_web_page_csp_and_contract`
+- Where: `web/`, `tests/pytest/test_bridge.py::test_web_page_csp_and_contract`
 - Question: Shell commands cannot be run in this work package.
-- What I did for now: Checked TypeScript types, JSX syntax, and `tests/test_bridge.py` CSP/DOM-sink/contract assertions by inspection only.
+- What I did for now: Checked TypeScript types, JSX syntax, and `tests/pytest/test_bridge.py` CSP/DOM-sink/contract assertions by inspection only.
 - Options: Orchestrator must run `npm run build` in `web/` and `pytest` in `code/`.
 - Risk if left as is: Any TypeScript compilation error or subtle UI regression will not be detected until the orchestrator runs the build and tests.

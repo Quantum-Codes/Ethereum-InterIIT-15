@@ -4,7 +4,7 @@ Read `docs/specs/COMMON.md` first; every rule applies, above all rule 7 (surface
 Surfaced file: `docs/surfaced/WP8.md`. Then read `docs/specs/WP6B_allowance_tools.md` and the code it
 describes (`src/access_layer/tools/transferfrom.py`, `revoke_allowance.py`, `approve_permit2.py`,
 `sign_permit2_permit.py`, `approve.py`, `permit.py`, `base.py`), every file in
-`src/access_layer/policy/`, and `tests/test_policy.py`.
+`src/access_layer/policy/`, and `tests/pytest/test_policy.py`.
 
 Another agent (WP7) is working in parallel on `src/access_layer/dag/`. Do not touch it. The executor calls
 `policy.caps.spend_of`, `policy.summaries.summarize`, `policy.receipt.verify_mined`,
@@ -13,7 +13,7 @@ public signature in `policy/`.
 
 ## Files you own (touch nothing else)
 - every file in `src/access_layer/policy/`
-- `tests/test_policy.py`
+- `tests/pytest/test_policy.py`
 - `docs/modules/policy.md`
 
 ## Decided behaviour
@@ -79,7 +79,7 @@ auto-approved.
 `approve_permit2`) the same way it accepts `approve` today. If it is already generic over `to`, `value`
 and `data`, add tests only.
 
-## Tests (`tests/test_policy.py`)
+## Tests (`tests/pytest/test_policy.py`)
 For each of the four tools: a matching request passes; a request whose token, counterparty or amount
 differs from the arguments fails; the summary lines and `authorises` text; the cap charge. Plus: revoke with
 non-zero calldata rejected; revoke allowed on an uncapped token; `transferfrom` to self charges zero and to

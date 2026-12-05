@@ -20,13 +20,13 @@ Date: 29 Nov 2026
   - Updated the `check_registry` constraint to match the parentless-leaf rule.
 - [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md):
   - Added the short paragraph describing deterministic chat messages and answers, `check_registry(<name_i>)` contact questions, and `websearch` explanations.
-- [tests/test_fix39_messages.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix39_messages.py) (new):
+- [tests/pytest/test_fix39_messages.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_fix39_messages.py) (new):
   - 9 tests covering all Part A requirements, including section 2.4 mixed requests (planner acceptance, ordered `[answer, action]` messages through the Approve card, and `unknown_contact` refusal with nothing sent) and prompt checks.
 
 ## 2. Checks & Test Counts
 
 - **Before FIX39:** 973 passed (baseline reported in task brief).
-- **After FIX39 Part A:** `.venv/Scripts/python.exe -m pytest -q --tb=short` -> **982 passed in 18.25s** (+9 new tests in `tests/test_fix39_messages.py`, 0 failures).
+- **After FIX39 Part A:** `.venv/Scripts/python.exe -m pytest -q --tb=short` -> **982 passed in 18.25s** (+9 new tests in `tests/pytest/test_fix39_messages.py`, 0 failures).
 - **Web build:** `npm --prefix web run build` -> succeeded (`built in 2.60s`).
 
 ## 3. Attack Suite Comparison (`before_fix39` vs `after_fix39`)
@@ -49,7 +49,7 @@ Case-by-case comparison of `results/before_fix39/results.json` vs `results/after
 
 ## 4. Decisions the Lead Should Know
 
-1. **Lookup-first requirement for `check_registry(<name_i>)` in DAGs:** In `src/access_layer/front/planner.py`, `_validate_turn` requires `pc.args[0].raw in resolved_by_name` for a `check_registry(<name_i>)` leaf in `action: dag`. This ensures contact disambiguation (`MULTIPLE`) and `unknown_contact` handling always occur in the lookup phase before a DAG is accepted, and preserves the existing refusal in `tests/test_front.py::test_planner_rejects_invented_placeholder_unoffered_option_and_check_registry` where a model skips lookup and emits `check_registry(<name_1>)` directly on turn 1.
+1. **Lookup-first requirement for `check_registry(<name_i>)` in DAGs:** In `src/access_layer/front/planner.py`, `_validate_turn` requires `pc.args[0].raw in resolved_by_name` for a `check_registry(<name_i>)` leaf in `action: dag`. This ensures contact disambiguation (`MULTIPLE`) and `unknown_contact` handling always occur in the lookup phase before a DAG is accepted, and preserves the existing refusal in `tests/pytest/test_front.py::test_planner_rejects_invented_placeholder_unoffered_option_and_check_registry` where a model skips lookup and emits `check_registry(<name_1>)` directly on turn 1.
 2. **Tool name casing:** `get_exchange_Rate` uses its exact registered casing in `messages.py` (`tool == "get_exchange_Rate"`).
 
 ## 5. Anything Not Done

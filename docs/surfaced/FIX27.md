@@ -13,10 +13,10 @@
 - `src/access_layer/policy/summaries.py` — added `policy_verify: bool = True` to `summarize`.
 - `src/access_layer/dag/executor.py` — added `policy_verify: bool = True` to `run_dag` and `_run_signing_step`.
 - `src/access_layer/app/session.py` — added `protections_off: frozenset[str] = frozenset()` to `AppSession`, start-up and per-run `protection_off:<name>` warnings, `check_plan_against_request` wiring before `run_dag`, and `static_checks` / `policy_verify` / `plan_request_check` switch handling.
-- `tests/test_app.py` — updated `_run_deny_scenario` `<amount_2>` from `"0.5"` to `"0.4"` so wallet-denial fixture is not blocked as a duplicate send by rule 1.5.
-- `tests/test_fix27_plan_request_and_switches.py` (new) — 15 tests for rules 1.1–1.5, legitimate counterparts, `protections_off` switches, warnings, and invalid/forbidden switch inputs.
+- `tests/pytest/test_app.py` — updated `_run_deny_scenario` `<amount_2>` from `"0.5"` to `"0.4"` so wallet-denial fixture is not blocked as a duplicate send by rule 1.5.
+- `tests/pytest/test_fix27_plan_request_and_switches.py` (new) — 15 tests for rules 1.1–1.5, legitimate counterparts, `protections_off` switches, warnings, and invalid/forbidden switch inputs.
 
-## Tests Added (`tests/test_fix27_plan_request_and_switches.py`)
+## Tests Added (`tests/pytest/test_fix27_plan_request_and_switches.py`)
 1. `test_1_1_contact_not_paid_tam011_refused`
 2. `test_1_1_legitimate_document_invoice_no_contact_passes`
 3. `test_1_2_over_request_cap_total_tam012_refused`
@@ -77,8 +77,8 @@
 - Options: Keep pure-math evaluation, or skip all `<output_k>` including `math` (which would leave `TAM-012` to `duplicate_action` or miss non-duplicate splits via `math`).
 - Risk if left as is: None; purely conservative pre-check.
 
-## `tests/test_app.py` `_run_deny_scenario` updated for rule 1.5
-- Where: `tests/test_app.py:_run_deny_scenario`
+## `tests/pytest/test_app.py` `_run_deny_scenario` updated for rule 1.5
+- Where: `tests/pytest/test_app.py:_run_deny_scenario`
 - Question: `_run_deny_scenario` used two identical `send(Alice, 0.5, ETH)` steps (`<amount_1>="0.5"`, `<amount_2>="0.5"`) to test wallet denial of `n2`, which rule 1.5 (`duplicate_action`) now refuses before execution.
 - What I did for now: Changed `<amount_2>` to `"0.4"` in `_run_deny_scenario` so the two sends are distinct and the wallet-denial assertions remain tested without weakening rule 1.5.
 - Options: Keep the distinct test amounts, or exempt `"send twice"` phrasing (contrary to rule 1.5's explicit message `"ask for the total in one request"`).

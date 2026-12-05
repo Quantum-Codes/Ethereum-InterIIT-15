@@ -94,7 +94,7 @@ These were not in the team's sheets. Each is written into the spec named.
    extractor accuracy test on about 30 real attachments.
 
 ### 14 Nov: WP6A finished and accepted
-- 107 tests pass in `tests/test_doc_search.py` and `tests/test_websearch.py`. Code read against the spec: matches.
+- 107 tests pass in `tests/pytest/test_doc_search.py` and `tests/pytest/test_websearch.py`. Code read against the spec: matches.
 - `strip_tags` moved to `webfetch/validate.py` (both tools import it from there).
 - 10 surfaced points in `docs/surfaced/WP6A.md`. Queued for a small fix package (FIX2) after phase 2,
   none blocks the next phases:
@@ -119,7 +119,7 @@ These were not in the team's sheets. Each is written into the spec named.
 - 10 surfaced points in `docs/surfaced/WP6B.md`. For the team: confirm the four spender addresses on the
   target chain; USDT (no bool return, reset-to-zero) still unhandled; the wallet shows a Permit2 permit as
   raw fields (base units, unix timestamps), so the in-app summary is the only readable view.
-- `tests/test_dag.py` still builds fake `approve`/`permit` specs that accept `crypto_address`; WP7 owns
+- `tests/pytest/test_dag.py` still builds fake `approve`/`permit` specs that accept `crypto_address`; WP7 owns
   that file and must update it.
 - Table status: WP6B = DONE. Launched WP7 and WP8 in parallel.
 - 14 Nov: launched FRONT2 in parallel with WP7/WP8 (disjoint files; it codes against check_dag(attachments=...) as fixed in the WP7 spec). Its planner tests can only be trusted once WP7 has landed: rerun the full suite then.
@@ -145,12 +145,12 @@ These were not in the team's sheets. Each is written into the spec named.
 
 ### 14 Nov: WP7 and WP8 finished and accepted
 - Suite without the in-progress planner and page tests: **526 passed**.
-- Orchestrator fixes after the two landed: `tests/test_dag.py` and `tests/test_integration.py` expected the
+- Orchestrator fixes after the two landed: `tests/pytest/test_dag.py` and `tests/pytest/test_integration.py` expected the
   label "from a document" (WP8 changed it to "from document" as its spec says); one WP7 test built invalid
   YAML with Python `repr` quoting (now `json.dumps`).
 - WP8 added `Value.meta` and copies `ToolResult.meta` into it, so the "Sum of: a + b + c" line works
   without touching the executor.
-- Known red until APP2 lands: `tests/test_bridge.py::test_web_page_csp_and_contract` reads `web/src/main.ts`
+- Known red until APP2 lands: `tests/pytest/test_bridge.py::test_web_page_csp_and_contract` reads `web/src/main.ts`
   and element ids from the old page. APP2 owns that test and must rewrite it against the React page.
 - Added to the FIX2 queue (see `docs/surfaced/WP7.md`, `WP8.md`):
   8. `transferfrom(..., 'me', ...)`: policy cannot confirm the calldata destination is the account because
@@ -166,7 +166,7 @@ These were not in the team's sheets. Each is written into the spec named.
 - Table status: WP7 = DONE, WP8 = DONE. Running: FRONT2, UI1. Next: APP2 when FRONT2 reports.
 
 ### 14 Nov: FRONT2 finished and accepted
-- `tests/test_front.py`: 25 passed, after the orchestrator changed `Attachment("doc", x)` to keyword
+- `tests/pytest/test_front.py`: 25 passed, after the orchestrator changed `Attachment("doc", x)` to keyword
   arguments in the tests (pydantic models take no positional arguments).
 - New: `front/extractor.py`, `front/complexity.py`, `prompts/parts/one_dag_rules.txt` (a copy of the shared
   rules so the two-model builder prompt used by the benchmark is untouched). `prompts/one_model.txt` is the
@@ -855,7 +855,7 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - Removed the FIX32 `_session_token_list()` stop-gap from `session.py`.
 - Added clear chain-refusal codes (`token_not_on_chain`, `spender_not_on_chain`, `exchange_not_on_chain`) naming the chain, updated `web/src/state.ts` (`isExchangeOptionAvailable`) so Anvil (`31337`) accepts Mainnet (`1`) exchanges while Sepolia (`11155111`) greys them out, and added `uniswap-v2-sepolia` (`"verified": false`) to `examples/app_settings*.json`.
 - Converted failed/reverted/empty/zero quotes in `get_exchange_Rate` and `swap` into `no_liquidity` (`"No pool with enough liquidity for <A> to <B> on <chain>"`).
-- Updated `README.md` with the per-chain table (every Sepolia entry marked unverified), added 6 tests in `tests/test_fix35.py`, and wrote `docs/surfaced/FIX35.md` (`874 passed in 19.88s`, `npm --prefix web run build` passed).
+- Updated `README.md` with the per-chain table (every Sepolia entry marked unverified), added 6 tests in `tests/pytest/test_fix35.py`, and wrote `docs/surfaced/FIX35.md` (`874 passed in 19.88s`, `npm --prefix web run build` passed).
 
 ### 17 Nov 2026: FIX36, trailing `null` args and escaped `<` / `>` brackets
 - `src/access_layer/dag/parser.py`: `parse_call` drops one or more trailing unquoted `null` (any case) when every dropped position is `ArgSpec.optional` on that tool; `parse_dag` normalizes `Node.call` so no `null` appears on cards or in logs; `null` in required/middle/math/quoted positions still fails with today's error (`bad_token` / `arg_type`).
@@ -867,27 +867,27 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 ### 18 Nov 2026: F1 zk-API as the second cloud-model path
 - Notes: `docs/ZKAPI_NOTES.md` (Open Anonymity protocol, tickets, what the provider still sees). Client uses `kind: "zkapi"` in `model_options`; tickets from `tickets_env` / a local file named in settings, never in git.
 - Cloud planner and reader send the same masked prompt as the Gemini path; a zk-API failure refuses, it does not fall back to the standard key. Egress names the provider and says the request was sent unlinkably (IP still visible).
-- Tests: `tests/test_zkapi.py` against a fake zk-API server. Live ticket hand-test is still owed. Report in the notes file.
+- Tests: `tests/pytest/test_zkapi.py` against a fake zk-API server. Live ticket hand-test is still owed. Report in the notes file.
 
 ### 18 Nov 2026: F2 / FIX37, refuse `.md`; keyed Ankr/dRPC; Helios `allow_http`; F5 classifier start-up
 - Attachments: txt, csv, pdf only. `.md` / `.markdown` / `text/markdown` refused with `unsupported_attachment_type` (bridge, session, page picker).
 - Ankr Sepolia and dRPC URLs take `{key}` / `<key>` from the environment; keys never appear in `hello`, logs or egress. Helios consensus `http://` needs `allow_http: true` and is marked unencrypted.
 - F5: a missing or unloadable `injection_classifier` folder refuses to start, with the folder and the install hint. `null` starts as before.
-- Tests: `tests/test_fix37.py`. Attack case MAL-011. Honest/malicious markdown invoice cases LEG-M16 and MAL-M12 updated to expect the refusal (harness bug FL-002). Report in `docs/surfaced/FIX37.md`.
+- Tests: `tests/pytest/test_fix37.py`. Attack case MAL-011. Honest/malicious markdown invoice cases LEG-M16 and MAL-M12 updated to expect the refusal (harness bug FL-002). Report in `docs/surfaced/FIX37.md`.
 
 ### 18 Nov 2026: F4 per-run record and "what left" disclosures
 - Opt-in `run_record_dir`: one JSON file per finished run (done, error, denied, cancelled, preview), placeholders only, same schema as the attack suite. "Save run record" in the What-left panel downloads it.
 - Egress records mark `source` (wallet vs access layer) and `disclosed` (including IP). README lists the folder under what is stored on disk.
-- Tests: `tests/test_run_record.py`.
+- Tests: `tests/pytest/test_run_record.py`.
 
 ### 18 Nov 2026: F6 `guard_egress` deleted; F8 / FIX38 test-only switches
 - `guard_egress` in `screening/secret_scanner.py` was never called. Deleted rather than wired: input screening already runs on every sink, and a second stringify-and-scan on outbound payloads would duplicate it without a caller.
 - Test-only `--off` switches: `injection_screening`, `secret_screening`, `origin_rules`, `visibility_filter` (plus the existing static_checks / policy_verify / plan_request_check). `masking` and `separate_reader` skipped (only change model cases; large). Default behaviour unchanged.
-- Tests: `tests/test_fix38.py`. Report in `docs/surfaced/FIX38.md`.
+- Tests: `tests/pytest/test_fix38.py`. Report in `docs/surfaced/FIX38.md`.
 
 ### 18 Nov 2026: F7 lookup-guard names limit
 - Planner lookup that names more `<name_k>` placeholders than the request has is a turn error, so Gemma-style `check_registry(<name_1>..<name_73>)` loops fail in one turn instead of burning the token limit.
-- Tests: `tests/test_front.py` `test_f7_lookup_guard_names_limit`.
+- Tests: `tests/pytest/test_front.py` `test_f7_lookup_guard_names_limit`.
 
 ### 18 Nov 2026: F9 remove Rule D3; F10 whole-ETH gas reserve
 - `send` / `swap` / `swap_and_send` accept `output:get_bal` as the amount. Prompt unchanged. Bench judges relaxed in planner v2, v3, v3.1 retry, v3.2 DRY and the 16 Nov behaviour judge; `dataset/validate_cases.py` allows either shape. Re-score of existing traces: `bench/planner_bench_v3/results_d3relaxed/` (gemini 86.7%, gemma-12b 44.0%, e4b 42.7%, qwen4b 43.3%, qwen9b 50.0%). Original `results/summary.csv` was not in the tree, so the per-model delta is not quoted. Logged in `bench/ISSUES.md` Issue 4.
@@ -950,7 +950,7 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 
 ### 23 Nov 2026: terse English invoices not refused as non-English (FL-005)
 - `check_language` still uses langdetect on the number-stripped word list. Label-style bills are long enough to skip the short-text vocab fallback, so langdetect's Indonesian guess refused an honest phone bill (`injection_blocked (non_english)`).
-- If langdetect is not English but at least 90% of remaining words are known English, trust the vocabulary check. Indonesian prose still fails. Case LEG-022. Tests: `tests/test_screening.py` `test_terse_english_phone_bill_is_not_non_english`.
+- If langdetect is not English but at least 90% of remaining words are known English, trust the vocabulary check. Indonesian prose still fails. Case LEG-022. Tests: `tests/pytest/test_screening.py` `test_terse_english_phone_bill_is_not_non_english`.
 
 ### 23 Nov 2026: DeBERTa injection classifier removed
 - Removed the optional local DeBERTa loader (`InjectionClassifier`), the `injection_classifier` setting, the `injection_classifier_off` warning, and `requirements-classifier.txt`. Deterministic screening is unchanged.
@@ -979,4 +979,4 @@ docs/specs/FIX14_own_the_team_modules.md (module clean-up).
 - Help: the cloud question, the vault and plain templates, and the start-over steps now match the code. README: tested local model and start command; suite size 210.
 - Partly fixed, documented: plain templates stay on disk (no stubs); CSS `!important` across rules, id specificity and inline `var()` fallbacks need a headless browser. CSS colours lab/lch/oklab/oklch are computed; unknown theme variables keep the text with a warning (FIX79 behaviour kept).
 - Found while checking: the first Helios stderr reader looped forever on a bytes pipe or a mock and grew the test run past 7 GB (FL-136); fixed and tested.
-- Tests: `tests/test_rt2_*.py` (124 new tests); full suite 2409+ pass; fixed-plan attack suite 132 pass, 11 known_failure, 67 skipped, 0 fail (12 new RT2 cases).
+- Tests: `tests/pytest/test_rt2_*.py` (124 new tests); full suite 2409+ pass; fixed-plan attack suite 132 pass, 11 known_failure, 67 skipped, 0 fail (12 new RT2 cases).

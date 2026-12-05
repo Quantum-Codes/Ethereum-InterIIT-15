@@ -108,7 +108,7 @@ Which steps get a message:
 
 ## 4. Tests to write FIRST (they fail today)
 
-Part A, new file `tests/test_fix39_messages.py` (use the fakes in `tests/test_dag.py` / `tests/test_app.py`):
+Part A, new file `tests/pytest/test_fix39_messages.py` (use the fakes in `tests/pytest/test_dag.py` / `tests/pytest/test_app.py`):
 1. send done -> one action message naming Alice and the shortened address; with a hash -> "Transaction".
 2. `get_bal` alone -> one answer "Your ETH balance is …"; `get_bal -> math -> send` -> only the send
    message (balance and math feed the send).

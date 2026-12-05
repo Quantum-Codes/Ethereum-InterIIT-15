@@ -29,7 +29,7 @@
 - Risk if left as is: Any test asserting an exact `access_layer.tools.__all__` tuple/list would see `"PERMIT_DEADLINE_SECONDS"` added.
 
 ## Runtime test suite not executed (shell commands prohibited)
-- Where: Full test suite (`tests/`) and new FIX10 tests in `tests/test_contracts.py`, `tests/test_runner.py`, `tests/test_policy.py`, `tests/test_app.py`, `tests/test_front.py`
+- Where: Full test suite (`tests/`) and new FIX10 tests in `tests/pytest/test_contracts.py`, `tests/pytest/test_runner.py`, `tests/pytest/test_policy.py`, `tests/pytest/test_app.py`, `tests/pytest/test_front.py`
 - Question: Do all existing tests and the 5 newly added FIX10 tests pass under pytest?
 - What I did for now: Verified all edits by reading the modified files; did not run shell commands as instructed.
 - Options: Run `.venv/Scripts/python.exe -m pytest -q` from the repository root (`code/`).

@@ -10,19 +10,19 @@
 - `src/access_layer/dag/executor.py`
 - `src/access_layer/app/session.py`
 - `docs/modules/webfetch.md`
-- `tests/test_websearch.py`
-- `tests/test_dag.py`
+- `tests/pytest/test_websearch.py`
+- `tests/pytest/test_dag.py`
 - `docs/surfaced/FIX29.md`
 
 ## Tests Added and Changed
-- **`tests/test_dag.py` — `test_fix29_search_name_runtime_rule` (added):**
+- **`tests/pytest/test_dag.py` — `test_fix29_search_name_runtime_rule` (added):**
   - Verifies that with contact `Max` (`address_book` + Dict `<name_1>`), `websearch("max supply of USDC", "amount")` with masked prompt `<user>what is the <name_1> supply of <currency_1></user>` passes and calls the search backend.
   - Verifies that `websearch("<name_1> news", "text")` run with `check=False` is refused by rule 1.1 (`tool.websearch.name_in_query`) via `has_name_placeholder` origin tracking, and the backend is never called.
   - Verifies that a masking miss where `"Priya"` appears literally in the masked prompt (`<user>Priya payment address</user>`) and in `websearch("Priya payment address", "address")` is refused by rule 1.2 (`tool.websearch.name_in_query`), and the backend is never called.
-- **`tests/test_websearch.py` — `test_fix28_websearch_blocks_address_book_names_whole_word` (updated):**
+- **`tests/pytest/test_websearch.py` — `test_fix28_websearch_blocks_address_book_names_whole_word` (updated):**
   - Updated `ctx_book` and the whole-word `"Al"`/`"Algorand price"` control to pass `config={"_masked_prompt": ...}` so the test exercises the FIX29 masking-miss rule rather than asserting a coincidental address-book refusal without a masked prompt.
   - Added a coincidental-word check (`"max supply of USDC"` with `address_book={"max": ...}` and `_masked_prompt="<user>what is the <name_1> supply of <currency_1></user>"`) verifying it passes.
-  - Note: `tests/test_dag.py::test_fix28_no_names_in_search_plan_and_runtime` was kept intact because its runtime leak tests all use `<name_1>` in the plan (which rule 1.1 continues to refuse).
+  - Note: `tests/pytest/test_dag.py::test_fix28_no_names_in_search_plan_and_runtime` was kept intact because its runtime leak tests all use `<name_1>` in the plan (which rule 1.1 continues to refuse).
 
 ## How the Masked Prompt Reaches the Check
 1. In `src/access_layer/app/session.py` (`_execute_prompt`), `tagged.text` holds the `<user>...</user>` block after tagging (including any clarification rounds re-tagged into `tagged`).

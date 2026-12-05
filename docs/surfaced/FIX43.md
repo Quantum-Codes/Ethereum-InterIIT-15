@@ -29,9 +29,9 @@ Kept `--connect-timeout` in `access_layer.app.__main__` as an accepted, deprecat
 - `web/src/App.tsx`: wired Lock button to `ctrl.sendLock()`, added `useEffect` to return to the PIN screen whenever the bridge disconnects or `pinVerified` becomes `false` (no stuck `pin_required` error), and updated `handleRelogin`.
 
 ### Tests
-- Added `tests/test_fix43_bridge_pin_session.py` (7 tests covering tokenless handshake, wrong/missing Origin 403, second-page 403, repeated reconnects, always-on `AppSession.start()`, deprecated `--connect-timeout`, pre-PIN `hello` stripping, `pin_required` refusal for all non-`hello`/`pin_auth` messages, post-PIN full `hello` & silent `_session_id`, 5-attempt 30 s brute-force lockout over WebSocket, and session end + active run cancellation on disconnect/reload/`lock`).
+- Added `tests/pytest/test_fix43_bridge_pin_session.py` (7 tests covering tokenless handshake, wrong/missing Origin 403, second-page 403, repeated reconnects, always-on `AppSession.start()`, deprecated `--connect-timeout`, pre-PIN `hello` stripping, `pin_required` refusal for all non-`hello`/`pin_auth` messages, post-PIN full `hello` & silent `_session_id`, 5-attempt 30 s brute-force lockout over WebSocket, and session end + active run cancellation on disconnect/reload/`lock`).
 - Updated existing tests for the tokenless handshake and always-on `start()`:
-  `tests/test_bridge.py`, `tests/test_app.py`, `tests/test_fix25_preview.py`, `tests/test_fix31.py`, `tests/test_fix32.py`, `tests/test_fix33.py`, `tests/test_fix34.py`, `tests/test_fix37.py`, `tests/test_fix41_search_providers.py`, `tests/test_fix41b_search_key.py`, `tests/test_model_catalog.py`, `tests/test_one_settings_both_networks.py`.
+  `tests/pytest/test_bridge.py`, `tests/pytest/test_app.py`, `tests/pytest/test_fix25_preview.py`, `tests/pytest/test_fix31.py`, `tests/pytest/test_fix32.py`, `tests/pytest/test_fix33.py`, `tests/pytest/test_fix34.py`, `tests/pytest/test_fix37.py`, `tests/pytest/test_fix41_search_providers.py`, `tests/pytest/test_fix41b_search_key.py`, `tests/pytest/test_model_catalog.py`, `tests/pytest/test_one_settings_both_networks.py`.
 
 ### Documentation & Failure Log
 - `README.md`: updated Run section (plain address `http://127.0.0.1:5173`, always-on bridge, PIN starts session, Lock/reload/disconnect ends session, and first-time PIN known limitation).
@@ -39,7 +39,7 @@ Kept `--connect-timeout` in `access_layer.app.__main__` as an accepted, deprecat
 - `evidence/FAILURE_LOG.md`: logged `FL-040` (first-time PIN setup without a terminal setup code, status: `known limitation`, theoretical protection: one-time setup code printed in the terminal).
 
 ## Check Results
-- `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1177 passed, 2 failed** (only the 2 known Windows `0o600` permission failures in `tests/test_oa_tickets.py`; +7 new tests vs. 1170 baseline, 0 regressions).
+- `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1177 passed, 2 failed** (only the 2 known Windows `0o600` permission failures in `tests/pytest/test_oa_tickets.py`; +7 new tests vs. 1170 baseline, 0 regressions).
 - `npm --prefix web run build`: **PASS** (`tsc --noEmit && vite build`, built in 2.48s).
 - `evidence/attack_suite_v1`: **PASS** (`159 cases loaded, 0 invalid`; only known failures `MAL-006`, `TAM-008`, `TAM-009`).
 

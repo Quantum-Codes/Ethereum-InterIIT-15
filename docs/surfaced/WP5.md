@@ -57,18 +57,18 @@
 - Risk if left as is: Policy enforcement exists in `access_layer.policy` but is not enforced by `run_dag` until the executor WP wires it in.
 
 ## Unit tests not executed (no shell commands) and no live Anvil/wallet test
-- Where: `tests/test_policy.py`
+- Where: `tests/pytest/test_policy.py`
 - Question: Rule 8 forbids running shell commands, and Rule 6 restricts tests to `FakeRpc` and plain callables (no live chain/wallet).
-- What I did for now: Verified all imports, types, and contracts by reading `src/access_layer/core/*.py` and `src/access_layer/tools/*.py`, and wrote unit tests in `tests/test_policy.py` using `FakeRpc` and plain callables.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_policy.py`.
+- What I did for now: Verified all imports, types, and contracts by reading `src/access_layer/core/*.py` and `src/access_layer/tools/*.py`, and wrote unit tests in `tests/pytest/test_policy.py` using `FakeRpc` and plain callables.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_policy.py`.
 - Risk if left as is: Any subtle syntax or runtime assertion mismatch will be caught when the orchestrator runs pytest.
 
-## FIX1: `tests/test_dag.py` mock sign tools fail F14 `request_mismatch` checks
-- Where: `tests/test_dag.py:make_tools` (`Fake`, `fake_swap`, `fake_approve`, `fake_permit`) and `_run` (`address_book={"alice": "0xalice", "bob": "0xbob"}`) (outside Agent POLICY's owned files)
-- Question: F14 requires `spend_of` and `summarize` to decode `tx` (`to`/`value`/`data`) and `typed_data` (`domain`/`message`) and fail closed with `request_mismatch` on any mismatch or malformed payload. Existing `Fake` sign tools in `tests/test_dag.py` construct stub `tx={"to": ROUTER, "value": "0x0", "data": "0x"}`, 4-byte selectors without calldata arguments, and `message={"deadline": "123"}`, as well as non-20-byte addresses `"0xalice"`/`"0xbob"`.
-- What I did for now: Implemented strict F14 verification in `src/access_layer/policy/_verify.py`, `caps.py`, and `summaries.py`; updated `tests/test_policy.py` fixtures; left `tests/test_dag.py` untouched per Rule 5.
-- Options: Update `Fake` and `_run` in `tests/test_dag.py` (Agent DAG / orchestrator) to build valid ABI-encoded `tx`/`typed_data` payloads and 20-byte hex addresses.
-- Risk if left as is: `run_dag` tests in `tests/test_dag.py` that use `make_tools()` will fail with `request_mismatch`.
+## FIX1: `tests/pytest/test_dag.py` mock sign tools fail F14 `request_mismatch` checks
+- Where: `tests/pytest/test_dag.py:make_tools` (`Fake`, `fake_swap`, `fake_approve`, `fake_permit`) and `_run` (`address_book={"alice": "0xalice", "bob": "0xbob"}`) (outside Agent POLICY's owned files)
+- Question: F14 requires `spend_of` and `summarize` to decode `tx` (`to`/`value`/`data`) and `typed_data` (`domain`/`message`) and fail closed with `request_mismatch` on any mismatch or malformed payload. Existing `Fake` sign tools in `tests/pytest/test_dag.py` construct stub `tx={"to": ROUTER, "value": "0x0", "data": "0x"}`, 4-byte selectors without calldata arguments, and `message={"deadline": "123"}`, as well as non-20-byte addresses `"0xalice"`/`"0xbob"`.
+- What I did for now: Implemented strict F14 verification in `src/access_layer/policy/_verify.py`, `caps.py`, and `summaries.py`; updated `tests/pytest/test_policy.py` fixtures; left `tests/pytest/test_dag.py` untouched per Rule 5.
+- Options: Update `Fake` and `_run` in `tests/pytest/test_dag.py` (Agent DAG / orchestrator) to build valid ABI-encoded `tx`/`typed_data` payloads and 20-byte hex addresses.
+- Risk if left as is: `run_dag` tests in `tests/pytest/test_dag.py` that use `make_tools()` will fail with `request_mismatch`.
 
 ## FIX1: `spend_of` and `summarize` verify tokens and protocol spenders without `ctx.tokens` or `ctx.spenders`
 - Where: `src/access_layer/policy/_verify.py:verify_and_extract` vs `docs/specs/WP5_policy.md`

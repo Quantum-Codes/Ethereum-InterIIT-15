@@ -5,7 +5,7 @@ freeze is end of 2 Dec 2026. Use `.venv/Scripts/python.exe` only; `rapidocr==3.1
 
 **Read first:**
 - `docs/surfaced/OCR_AUDIT_PDF.md` and `docs/surfaced/OCR_AUDIT_IMAGES.md`: the audits, with every probe.
-- `src/access_layer/visibility/ocr.py`, `src/access_layer/app/session.py` (`default_doc_text`, `_image_doc_text`, `doc_views`), `src/access_layer/tools/doc_search.py` (`_check_against_rendered_page`) and `tests/test_fix64_ocr.py`.
+- `src/access_layer/visibility/ocr.py`, `src/access_layer/app/session.py` (`default_doc_text`, `_image_doc_text`, `doc_views`), `src/access_layer/tools/doc_search.py` (`_check_against_rendered_page`) and `tests/pytest/test_fix64_ocr.py`.
 - The audit probes, copied outside the repo:
   - `D:\Code\0 InterIIT Ethereum\ocr_audit_probes\ocr_audit_pdf\`: `probes_*.py`, `proto_line_check.py` (a prototype of fix 1), and `out\*.pdf`.
   - `D:\Code\0 InterIIT Ethereum\ocr_audit_probes\ocr_audit_img\`: scripts and `out\` fixtures.
@@ -57,8 +57,8 @@ freeze is end of 2 Dec 2026. Use `.venv/Scripts/python.exe` only; `rapidocr==3.1
 
 ## Tests and cases
 
-- **`tests/test_fix65_ocr_hardening.py`**, using the existing OCR-on fixture pattern from `tests/test_fix64_ocr.py`:
-  - one test per fixed probe, with fixtures generated in the test or copied into `tests/fixtures/ocr/` (keep them small);
+- **`tests/pytest/test_fix65_ocr_hardening.py`**, using the existing OCR-on fixture pattern from `tests/pytest/test_fix64_ocr.py`:
+  - one test per fixed probe, with fixtures generated in the test or copied into `tests/pytest/fixtures/ocr/` (keep them small);
   - fail-closed on an OCR error (monkeypatch the OCR call to raise);
   - per-page scans (searchable scan, scan plus stamp, cover page plus scan);
   - transparency, APNG, 16-bit, EXIF rotation;

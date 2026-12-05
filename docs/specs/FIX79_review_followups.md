@@ -3,7 +3,7 @@
 Read `FIX71_78_COMMON.md` first (same rules; your worktree is `code_fix79`, branch `fix79-review-followups`; use `79`
 wherever it says `7N`). Review: `D:\Code\0 InterIIT Ethereum\redteam_scratch\findings\FIX_REVIEW.md`.
 Your files: `src/access_layer/policy/plan_request.py`, `src/access_layer/visibility/hidden_text_filter.py`,
-`src/access_layer/app/egress.py`. Tests in `tests/test_fix79_review_followups.py`.
+`src/access_layer/app/egress.py`. Tests in `tests/pytest/test_fix79_review_followups.py`.
 
 1. **Medium — swap intent too narrow (FIX71)**: `_user_mentions_swap` (plan_request.py ~L687) refuses honest requests
    "pay Bob 10 USDC using my ETH", "send Bob 10 USDC from my ETH", "turn 0.01 ETH into USDC", "change my ETH into USDC".

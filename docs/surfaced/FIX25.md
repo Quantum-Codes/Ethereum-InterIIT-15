@@ -20,9 +20,9 @@
 - `web/src/components/ComposerPanel.tsx` — added the `Preview only` checkbox toggle (`#preview-toggle`) next to `#run-btn`.
 - `web/src/components/PreviewCards.tsx` (new) — stacked numbered preview cards with `"Preview only. Nothing will be signed."` banner, no Approve/Deny buttons or timer, and closing totals card with `"Preview complete. Nothing was signed or sent."`.
 - `web/src/App.tsx` — wired `preview` toggle and `<PreviewCards />`.
-- `tests/test_fix25_preview.py` (new) — 11 unit/integration tests for FIX25.
+- `tests/pytest/test_fix25_preview.py` (new) — 11 unit/integration tests for FIX25.
 
-## Tests Added (`tests/test_fix25_preview.py`)
+## Tests Added (`tests/pytest/test_fix25_preview.py`)
 1. `test_amb004_end_to_end_preview_with_fakes`
 2. `test_run_dag_preview_never_calls_approve_or_submit`
 3. `test_page_flag_forces_preview_and_planner_false_cannot_disable`
@@ -55,7 +55,7 @@
 
 ## Surfaced Points
 ## `prompts/parts/one_head.txt` edited alongside `prompts/one_model.txt`
-- Where: `prompts/one_model.txt` / `tests/test_front.py:test_fix3a_prompt_tool_table_matches_tool_specs_and_parts`
+- Where: `prompts/one_model.txt` / `tests/pytest/test_front.py:test_fix3a_prompt_tool_table_matches_tool_specs_and_parts`
 - Question: `FIX25` lists `prompts/one_model.txt` under editable files, while existing tests enforce `one_model.txt == prompts/parts/one_head.txt + prompts/parts/one_dag_rules.txt` and `Example 1..12` in `one_dag_rules.txt`.
 - What I did for now: Added the Shape 4 `preview: true` rule and `Preview example` to both `prompts/parts/one_head.txt` and `prompts/one_model.txt` so both the spec and the prompt-assembly invariant hold without altering `Example 1..12` tests.
 - Options: Keep as is, or update the prompt-assembly tests if `one_model.txt` is meant to diverge from `prompts/parts/`.

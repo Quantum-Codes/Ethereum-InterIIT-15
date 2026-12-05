@@ -11,9 +11,9 @@ The user types a request into the page. Python plans it, runs it, and every ques
 on the page. The terminal is for logs only. The wallet's own confirmation stays (it cannot be removed).
 
 ## Files you own
-- `src/access_layer/bridge/*`, `docs/bridge_protocol.md`, `tests/test_bridge.py`
+- `src/access_layer/bridge/*`, `docs/bridge_protocol.md`, `tests/pytest/test_bridge.py`
 - `web/src/main.ts`, `web/index.html`
-- `src/access_layer/app/__init__.py`, `app/__main__.py`, `app/session.py` (create), `tests/test_app.py`
+- `src/access_layer/app/__init__.py`, `app/__main__.py`, `app/session.py` (create), `tests/pytest/test_app.py`
 - `examples/app_settings.json` (create)
 - `docs/modules/app.md` (create), update `docs/modules/bridge.md`, `docs/surfaced/APP1.md`
 Do not edit `runner/`, `dag/`, `policy/`, `tools/`, `core/`, `front/`. `runner` keeps working unchanged.
@@ -82,8 +82,8 @@ sent to the page. Default example values: `base_url`
    never sent to the model (that is `front`'s rule) and never logged at INFO level.
 
 ## Tests
-`tests/test_bridge.py`: each new message type, drop rules, serialisation of question vs request, timeout.
-`tests/test_app.py` (fake bridge, fake `front` functions injected, `FakeRpc`): prompt -> statuses in order ->
+`tests/pytest/test_bridge.py`: each new message type, drop rules, serialisation of question vs request, timeout.
+`tests/pytest/test_app.py` (fake bridge, fake `front` functions injected, `FakeRpc`): prompt -> statuses in order ->
 done; planner error -> `status error` and the loop accepts the next prompt; busy; not connected; deny
 cancels the run; stop; wallet change mid-run; key in settings file rejected; key never appears in any
 message sent to the page or any log record (capture logging).

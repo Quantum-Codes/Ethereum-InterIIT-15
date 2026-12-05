@@ -24,7 +24,7 @@
 6. `src/access_layer/screening/prompt_injection.py`
    - Added `"sushiswap"` to `WEB3_TERMS` next to `"uniswap"`.
 
-7. `tests/test_fix50_sushiswap.py` (new)
+7. `tests/pytest/test_fix50_sushiswap.py` (new)
    - Verifies `'sushiswap'` in the spender rules of `one_dag_rules.txt`, `dag_rules.txt`, and `two_model_2_dag_builder.txt`, plus Example 15 and the swap-exchange note in `one_dag_rules.txt`.
    - Verifies `one_model.txt == one_head.txt + one_dag_rules.txt` in bytes and that none of the three files contain `\r`.
    - Verifies `approve` with spender `'sushiswap'` resolves to `SUSHISWAP_V2_ROUTER` on chains 1 and 31337, and `SEPOLIA_SUSHISWAP_V2_ROUTER` on chain 11155111.
@@ -32,10 +32,10 @@
    - Verifies `<doc_0>` from `build_app_info` mentions SushiSwap.
    - Verifies `"Let SushiSwap spend 20 USDC"` is allowed by `prompt_injection.scan_segment` and that SushiSwap sentences are not falsely flagged by `secret_scanner.scan_and_redact`.
 
-8. `tests/test_app_info.py`
+8. `tests/pytest/test_app_info.py`
    - Updated the pinned `Smart contract tools` substring assertion (line 156) to match the updated wording in `app_info.py`.
 
-9. `tests/test_front.py`
+9. `tests/pytest/test_front.py`
    - Updated `test_one_model_prompt_examples_parse_and_check_dag` (line 1226) from `range(1, 15)` to `range(1, 16)` to cover the new Example 15.
    - Updated Case 2 in `test_planner_test_cases_1_through_8` (line 985) from `"Send 15 USDC..."` to `"Send 15.5 USDC..."` because `_assert_no_entry_values_in_transcript` checks every entry value against all transcript messages including the system prompt, where `"15"` collided with `"Example 15."`.
 
@@ -50,17 +50,17 @@
 
 Ran `.venv/Scripts/python.exe -m pytest -q --tb=short`:
 
-- **Targeted tests** (`tests/test_fix50_sushiswap.py`, `tests/test_app_info.py`, `tests/test_front.py`): **80 passed**.
+- **Targeted tests** (`tests/pytest/test_fix50_sushiswap.py`, `tests/pytest/test_app_info.py`, `tests/pytest/test_front.py`): **80 passed**.
 - **Full suite**: **1385 passed, 7 failed** in 34.49s:
   - 4 known Windows-only failures listed in the spec:
-    - `tests/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`
-    - `tests/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`
-    - `tests/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file`
-    - `tests/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code`
-  - 3 unrelated failures in `tests/test_fix33.py` (`test_fix33_typed_contact_passes_rule2_and_chain_math_passes`, `test_fix33_wallet_rejection_ends_run_and_does_not_count_toward_total`, `test_fix33_all_signing_tools_and_inserted_approve_eligible` with `AssertionError: send failed: token has a planner-only origin`), stemming from another session's uncommitted edits in `src/access_layer/policy/auto_approve.py`.
+    - `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`
+    - `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`
+    - `tests/pytest/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file`
+    - `tests/pytest/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code`
+  - 3 unrelated failures in `tests/pytest/test_fix33.py` (`test_fix33_typed_contact_passes_rule2_and_chain_math_passes`, `test_fix33_wallet_rejection_ends_run_and_does_not_count_toward_total`, `test_fix33_all_signing_tools_and_inserted_approve_eligible` with `AssertionError: send failed: token has a planner-only origin`), stemming from another session's uncommitted edits in `src/access_layer/policy/auto_approve.py`.
 
 ## What was not done
 
 - Left `src/access_layer/screening/secret_scanner.py` untouched: tests confirmed that SushiSwap sentences (including a 12+ word Web3 prompt heavy on BIP-39 words) are not misread as seed phrases.
 - Did not add a venue argument or new check to `swap` (per item 6).
-- Did not edit `app/session.py`, `dag/executor.py`, `policy/auto_approve.py`, `policy/plan_request.py`, `web/src/*`, or `tests/test_fix33.py` (per Rules).
+- Did not edit `app/session.py`, `dag/executor.py`, `policy/auto_approve.py`, `policy/plan_request.py`, `web/src/*`, or `tests/pytest/test_fix33.py` (per Rules).

@@ -57,10 +57,10 @@
 - Risk if left as is: If a prior request holds the page for nearly `timeout` seconds, a queued second request with the same `timeout` may time out before receiving a reply.
 
 ## 9. Tests not executed (Rule 8)
-- Where: `tests/test_bridge.py`
+- Where: `tests/pytest/test_bridge.py`
 - Question: Rule 8 forbids running shell commands in this session, so `pytest` has not been executed after these edits.
-- What I did for now: Wrote and reviewed all 18 tests in `tests/test_bridge.py` against `src/access_layer/bridge/server.py` and `src/access_layer/bridge/adapter.py` statically.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_bridge.py`.
+- What I did for now: Wrote and reviewed all 18 tests in `tests/pytest/test_bridge.py` against `src/access_layer/bridge/server.py` and `src/access_layer/bridge/adapter.py` statically.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_bridge.py`.
 - Risk if left as is: Runtime or environment-specific issues (e.g. `websockets` version behaviour or timing flakiness) remain unverified until the orchestrator runs the suite.
 
 ## FIX1: Receipt polling on non-local chains (`mainnet` / `sepolia`) is blocked by CSP
@@ -78,8 +78,8 @@
 - Risk if left as is: A caller invoking `forget_run(run_id)` concurrently with an active `submit()` receives `ModuleError("bridge", "run_forgotten")` instead of an error dict.
 
 ## FIX1: Python and TypeScript checks not executed
-- Where: `tests/test_bridge.py`, `web/src/main.ts`
+- Where: `tests/pytest/test_bridge.py`, `web/src/main.ts`
 - Question: Shell commands are prohibited in this session, so neither `pytest` nor `tsc --noEmit` / `vite build` was run after the FIX1 edits.
-- What I did for now: Reviewed all Python and TypeScript changes statically and added unit tests in `tests/test_bridge.py`.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_bridge.py` and `npm --prefix web run build` (or `tsc --noEmit`).
+- What I did for now: Reviewed all Python and TypeScript changes statically and added unit tests in `tests/pytest/test_bridge.py`.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_bridge.py` and `npm --prefix web run build` (or `tsc --noEmit`).
 - Risk if left as is: TypeScript type errors or runtime test issues remain unverified until executed by the orchestrator.

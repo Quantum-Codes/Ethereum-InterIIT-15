@@ -56,8 +56,8 @@ No other entries were marked `"tor": false` because PublicNode passed over Tor a
 - `web/src/components/NetworkPanel.tsx`
 - `web/src/components/ComposerPanel.tsx`
 - `web/src/components/SetupPanel.tsx`
-- `tests/test_net_transport.py`
-- `tests/test_tor_session.py`
+- `tests/pytest/test_net_transport.py`
+- `tests/pytest/test_tor_session.py`
 - `README.md`
 - `docs/bridge_protocol.md`
 - `docs/failure_analysis.md`
@@ -66,7 +66,7 @@ No other entries were marked `"tor": false` because PublicNode passed over Tor a
 
 ## Tests added / updated
 
-- `tests/test_net_transport.py` (7 new, 1 updated):
+- `tests/pytest/test_net_transport.py` (7 new, 1 updated):
   - `test_blocked_answer_yes_covers_all_requests_in_prompt_and_resets_next_prompt`
   - `test_blocked_answer_no_fails_and_is_remembered_for_prompt`
   - `test_two_blocked_hosts_in_one_prompt_ask_once_each`
@@ -75,17 +75,17 @@ No other entries were marked `"tor": false` because PublicNode passed over Tor a
   - `test_tor_impossible_host_with_never_fallback_fails_tor_blocked_without_socks`
   - `test_learned_tor_impossible_after_two_blocks_in_prompt`
   - `test_concurrent_requests_to_same_blocked_host_ask_once`
-- `tests/test_tor_session.py` (2 new, 3 updated):
+- `tests/pytest/test_tor_session.py` (2 new, 3 updated):
   - `test_block_sync_polling_against_tor_blocked_pocket_asks_once_and_verifies` (reproduces Problem 2 end-to-end with `HttpRpcClient`, `SyncedRpcClient` block-sync polling, and `verify_mined`)
   - `test_settings_validate_tor_boolean_and_startup_skips_tor_impossible_rpc`
   - Updated existing blocked-cloud-model tests to the new wording (`"Use my IP for this prompt"`, `"doesn't work over Tor"`).
 
 ## Check results
 
-1. `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1316 passed, 2 failed** — the 2 failures are the known Windows file-permission checks in `tests/test_oa_tickets.py` (`0o600`). Zero regressions.
+1. `.venv/Scripts/python.exe -m pytest -q --tb=short`: **1316 passed, 2 failed** — the 2 failures are the known Windows file-permission checks in `tests/pytest/test_oa_tickets.py` (`0o600`). Zero regressions.
 2. `npm --prefix web run build`: **pass** (`tsc --noEmit && vite build`, 0 errors).
 3. Attack suite (`--validate` and `--out results/scratch`): **159 cases loaded, 0 invalid**; failures only the known `MAL-006`, `TAM-008`, `TAM-009`.
 
 ## Not done
 
-- Live hand test with real Tor, MetaMask, Gemini, and Pocket Network (no network calls allowed in this pass; covered end-to-end by `tests/test_net_transport.py` and `tests/test_tor_session.py`).
+- Live hand test with real Tor, MetaMask, Gemini, and Pocket Network (no network calls allowed in this pass; covered end-to-end by `tests/pytest/test_net_transport.py` and `tests/pytest/test_tor_session.py`).

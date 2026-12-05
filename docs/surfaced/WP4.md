@@ -32,10 +32,10 @@
 
 ## 3. Cross-module conflict: `AutoApprover` rule 2 (`origins == {"address_book"}`) vs `from_tool_result` on `check_registry(<name_i>)`
 - Where: `src/access_layer/dag/preflight.py:preflight`, `src/access_layer/policy/trust.py:from_tool_result`, `src/access_layer/policy/auto_approve.py:AutoApprover.eligible`, `docs/specs/reference_dag.yaml`
-- Question: In `WP5_policy.md` and `policy/auto_approve.py`, Rule 2 requires the recipient `Value` to have `origins == frozenset({"address_book"})`. However, in real DAGs (`check_registry(<name_1>)` -> `send(<output_2>, ...)`), `<name_1>` is a `DictEntry` with `origins={"user"}`. By `policy/trust.py:from_tool_result`, the output of `check_registry` gets `origins = {"address_book"} | {"user"} = {"address_book", "user"}` (verified in `tests/test_policy.py`), which causes `AutoApprover.eligible` to reject Rule 2 (`"rule 2 failed: recipient must originate strictly from address_book"`).
+- Question: In `WP5_policy.md` and `policy/auto_approve.py`, Rule 2 requires the recipient `Value` to have `origins == frozenset({"address_book"})`. However, in real DAGs (`check_registry(<name_1>)` -> `send(<output_2>, ...)`), `<name_1>` is a `DictEntry` with `origins={"user"}`. By `policy/trust.py:from_tool_result`, the output of `check_registry` gets `origins = {"address_book"} | {"user"} = {"address_book", "user"}` (verified in `tests/pytest/test_policy.py`), which causes `AutoApprover.eligible` to reject Rule 2 (`"rule 2 failed: recipient must originate strictly from address_book"`).
 - What I did for now: Followed `WP4_dag.md` literally — `preflight` produces the `check_registry` output via `from_tool_result`, and left `policy/auto_approve.py` and `policy/trust.py` untouched per Rule 5. This fails closed: auto-approval skips the callback only when the recipient `Value` reaches `send` with `origins == {"address_book"}` directly, while `check_registry(<name_1>)` falls back to interactive `approve(...)`.
 - Options:
-  - Update `AutoApprover.eligible` Rule 2 (with matching update in `tests/test_policy.py`) to accept `origins <= {"address_book", "user"}` with `"address_book" in origins` (requiring `"address_book"` and permitting `"user"` from the contact-name prompt lookup, while still rejecting `"doc"`/`"web"`/`"paste"`/`"ens"`/`"chain"`).
+  - Update `AutoApprover.eligible` Rule 2 (with matching update in `tests/pytest/test_policy.py`) to accept `origins <= {"address_book", "user"}` with `"address_book" in origins` (requiring `"address_book"` and permitting `"user"` from the contact-name prompt lookup, while still rejecting `"doc"`/`"web"`/`"paste"`/`"ens"`/`"chain"`).
   - Or have `check_registry` / `preflight` return `origins={"address_book"}` when all inputs are strictly `{"user"}` (preserving any untrusted origin such as `"doc"`).
 - Risk if left as is: Auto-approval is effectively disabled in production for every DAG that resolves contacts via `check_registry(<name_1>)`.
 
@@ -91,11 +91,11 @@
 - Risk if left as is: External callers importing `DEFAULT_SPENDERS` from `access_layer.tools.approve` will raise `ImportError`.
 
 ## 9. Tests not executed (Rule 8: no shell commands)
-- Where: `tests/test_dag.py`, `tests/test_integration.py`
+- Where: `tests/pytest/test_dag.py`, `tests/pytest/test_integration.py`
 - Question: Rule 8 prohibits running shell commands in this session, so `pytest` has not been executed after implementing WP4 and updating the test suite.
 - What I did for now: Verified all imports, function signatures, type annotations, static check error codes, and 25-node `reference_dag.yaml` paths by careful static inspection of `core/`, `policy/`, `tools/`, `dag/`, and both test files.
 - Options:
-  - Orchestrator runs `.venv/Scripts/python.exe -m pytest -q` (including `tests/test_dag.py` and `tests/test_integration.py`) to verify all unit and integration tests pass.
+  - Orchestrator runs `.venv/Scripts/python.exe -m pytest -q` (including `tests/pytest/test_dag.py` and `tests/pytest/test_integration.py`) to verify all unit and integration tests pass.
 - Risk if left as is: Any subtle runtime, Pydantic, or test-assertion mismatch remains unverified until the orchestrator runs `pytest`.
 
 ## FIX1: Placement of `"auto_approved"` and `SignRequest.summary` in F1
@@ -116,16 +116,16 @@
   - Move the `submit is None` check after `summarize` (just before `AutoApprover.eligible` / `approve`) so cap/balance/mismatch checks and `RunReport.summaries` still run first.
 - Risk if left as is: When `submit=None`, `RunReport.summaries` is not populated for the failed signing step and cap/balance errors on that step are masked by `no_submit_configured`.
 
-## FIX1: `Fake` sign tools in `tests/test_dag.py` updated for parallel `F14` (`request_mismatch`)
-- Where: `tests/test_dag.py` (`_build_fake_swap_tx`, `Fake.run`, `fake_swap`, `fake_approve`, `fake_permit`, `_run`)
-- Question / Assumption: Agent POLICY is concurrently updating `spend_of` and `summarize` (`F14`) to verify `SignRequest` (`tx.to`, `tx.value`, `tx.data`, `typed_data.message`) against resolved arguments and raise `request_mismatch`. Existing `Fake` sign tools in `tests/test_dag.py` previously emitted dummy `tx={"to": ROUTER, "value": "0x0", "data": "0x"}` and `"0xalice"`/`"0xbob"` addresses that would fail `F14`.
-- What I did for now: Updated `Fake` sign tools and `_run` in `tests/test_dag.py` to emit ABI-encoded `tx` / `typed_data` matching `src/access_layer/tools/` and valid 20-byte addresses (`ALICE`/`BOB`), while keeping all `display` fields aligned.
+## FIX1: `Fake` sign tools in `tests/pytest/test_dag.py` updated for parallel `F14` (`request_mismatch`)
+- Where: `tests/pytest/test_dag.py` (`_build_fake_swap_tx`, `Fake.run`, `fake_swap`, `fake_approve`, `fake_permit`, `_run`)
+- Question / Assumption: Agent POLICY is concurrently updating `spend_of` and `summarize` (`F14`) to verify `SignRequest` (`tx.to`, `tx.value`, `tx.data`, `typed_data.message`) against resolved arguments and raise `request_mismatch`. Existing `Fake` sign tools in `tests/pytest/test_dag.py` previously emitted dummy `tx={"to": ROUTER, "value": "0x0", "data": "0x"}` and `"0xalice"`/`"0xbob"` addresses that would fail `F14`.
+- What I did for now: Updated `Fake` sign tools and `_run` in `tests/pytest/test_dag.py` to emit ABI-encoded `tx` / `typed_data` matching `src/access_layer/tools/` and valid 20-byte addresses (`ALICE`/`BOB`), while keeping all `display` fields aligned.
 - Options:
   - Verify against Agent POLICY's `F14` implementation by running `pytest` once both agents finish.
-- Risk if left as is: If Agent POLICY's `F14` check expects any additional field in `Fake` `SignRequest`s (e.g. `types` in `fake_permit`), `tests/test_dag.py` may need minor alignment.
+- Risk if left as is: If Agent POLICY's `F14` check expects any additional field in `Fake` `SignRequest`s (e.g. `types` in `fake_permit`), `tests/pytest/test_dag.py` may need minor alignment.
 
 ## FIX1: Tests not executed after FIX1 edits (Rule 8: no shell commands)
-- Where: `src/access_layer/dag/executor.py`, `src/access_layer/dag/preflight.py`, `tests/test_dag.py`, `tests/test_integration.py`
+- Where: `src/access_layer/dag/executor.py`, `src/access_layer/dag/preflight.py`, `tests/pytest/test_dag.py`, `tests/pytest/test_integration.py`
 - Question: Rule 8 prohibits running shell commands, so `pytest` was not run after these FIX1 edits.
 - What I did for now: Verified all modified files by static inspection.
 - Options:
@@ -133,12 +133,12 @@
 - Risk if left as is: Runtime behavior and cross-agent integration (`F1`, `F14`) remain unverified until `pytest` runs.
 
 ## FIX1: `make_tools` sign-tool delegation and `approval_needed` token/amount cross-check
-- Where: `tests/test_dag.py:make_tools`, `src/access_layer/dag/executor.py:run_dag`
+- Where: `tests/pytest/test_dag.py:make_tools`, `src/access_layer/dag/executor.py:run_dag`
 - Question:
-  1. In `tests/test_dag.py`, `_build_fake_swap_tx` encoded `amountOutMin = 1` base unit (`1E-18` ETH) while `fake_swap` set `display["min_amount_out"] = "1"`, causing `policy._verify.verify_and_extract` (`F14`) to raise `request_mismatch`.
+  1. In `tests/pytest/test_dag.py`, `_build_fake_swap_tx` encoded `amountOutMin = 1` base unit (`1E-18` ETH) while `fake_swap` set `display["min_amount_out"] = "1"`, causing `policy._verify.verify_and_extract` (`F14`) to raise `request_mismatch`.
   2. In `src/access_layer/dag/executor.py`, auto-inserted `<nid>.approve` builds `approve_arg_values` from `needed["token"]` and `needed["amount"]` returned by `policy.allowance.approval_needed`, without verifying that `needed["token"]` matches `arg_values["from"]` or `needed["amount"] <= arg_values["amount"]`.
 - What I did for now:
-  1. Replaced the hand-crafted fake sign-request builders in `tests/test_dag.py:make_tools` with delegation to the real `access_layer.tools.TOOLS` sign tools using a `FakeRpc` that answers `getAmountsOut` and `nonces` (and strips `needs_allowance` when `swap_needs_allowance=False`), and added non-monkeypatched tests `test_executor_real_request_mismatch_cancels_run` and `test_executor_bad_allowance_meta_cancels_run`.
+  1. Replaced the hand-crafted fake sign-request builders in `tests/pytest/test_dag.py:make_tools` with delegation to the real `access_layer.tools.TOOLS` sign tools using a `FakeRpc` that answers `getAmountsOut` and `nonces` (and strips `needs_allowance` when `swap_needs_allowance=False`), and added non-monkeypatched tests `test_executor_real_request_mismatch_cancels_run` and `test_executor_bad_allowance_meta_cancels_run`.
   2. Left `src/access_layer/dag/executor.py` unchanged (its `except ModuleError` handlers already catch `request_mismatch` and `bad_allowance_meta` and cancel the run with `RunReport.cancel_reason = err.code` before calling `approve`/`submit`).
 - Options:
   - Keep `executor.py` as is (relying on `swap`/`swap_and_send` tools and `policy.allowance`), or add an explicit check in `executor.py` verifying `needed["token"]` matches `arg_values["from"]` and `needed["amount"] <= arg_values["amount"]`.

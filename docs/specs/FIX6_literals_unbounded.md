@@ -54,7 +54,7 @@ expired and not expired; division by literal 0; `math(5000)` into `send` amount 
 `planner_only_amount` (static and policy); `<amount_1> / 2` into `send` behaves exactly as before
 (same summary lines, same auto-approve outcome as today: assert against the current behaviour);
 `from_literal` origins; the prompt tests updated.
-Update `tests/test_dag.py::test_fix5a_condition_grammar_facts_for_already_expired` to the new facts.
+Update `tests/pytest/test_dag.py::test_fix5a_condition_grammar_facts_for_already_expired` to the new facts.
 
 ## Surface in `docs/surfaced/FIX6.md`
 Anything you had to interpret, and every place where a literal-only value can still reach a signing

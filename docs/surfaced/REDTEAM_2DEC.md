@@ -194,7 +194,7 @@ All four end at an `[UNTRUSTED]` card (`decision: approved`), never auto-approve
 - **Fix:** README commands; suite requirements `-r ../../requirements.txt`; refuse or mark INVALID without OCR. **Test:** a fresh suite venv passes MAL-025.
 
 **H-5. Tracked files contain local paths, `<name>`s and institute/event strings.** Medium · Reproducibility (anonymity) · CONFIRMED · known to the team, no FL id.
-- **Where:** about 1,600 path lines (200 files) and 2,450 institute/event lines (236 files), mostly `docs/`, `bench/`, `evidence/`. In code: `AGENTS.md` L3, `screening/prompt_injection.py` L497 and `tests/test_screening.py` L403, L430 (a forbidden city name). Suite `results.json` `file` fields hold absolute paths.
+- **Where:** about 1,600 path lines (200 files) and 2,450 institute/event lines (236 files), mostly `docs/`, `bench/`, `evidence/`. In code: `AGENTS.md` L3, `screening/prompt_injection.py` L497 and `tests/pytest/test_screening.py` L403, L430 (a forbidden city name). Suite `results.json` `file` fields hold absolute paths.
 - **Fix:** an export scrub gated on a zero-hit grep. **Test:** that grep is empty.
 
 **H-6. Fresh-machine hygiene.** Low · Reproducibility · agent-confirmed, not separately verified · new. Unpinned requirements and no lock file; Python version differs between READMEs; no `engines` in `web/package.json`; `docs/WORKLOG.md` L845 lists unshipped limits; "WinError 10061" gives no hint to start llama-server.

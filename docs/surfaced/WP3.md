@@ -68,7 +68,7 @@
 - Risk if left as is: Repeating-decimal math outputs fail at sign-tool time; max-ETH sends fail gas payment; raw spenders rely solely on DAG/policy/UI review; non-mainnet chains need explicit `ctx.spenders` overrides.
 
 ## 10. Tests not executed (Rule 8: no shell commands)
-- Where: `tests/test_sign_tools.py`, `tests/test_read_tools.py`
+- Where: `tests/pytest/test_sign_tools.py`, `tests/pytest/test_read_tools.py`
 - Question: Rule 8 prohibits running shell commands, so `pytest` was not executed in this session.
 - What I did for now: Verified all modified source and test files by reading and cross-checking imports, types, and assertions against `core/` and `dag/`.
 - Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q`.

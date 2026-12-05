@@ -37,10 +37,10 @@ out of scope. The Origin check (only our own page address may connect) keeps oth
 - `web/src/components/LoginGate.tsx` (landing -> PIN -> connecting steps, "Skip Wait"), `web/src/App.tsx`
   (`isUnlocked`, the Lock button around line 615 only hides the page).
 - `README.md` run section (around line 330-355: "the app waits 30 minutes (`--connect-timeout` ...)").
-- Tests that build the token URL or call `page_url`: `tests/test_bridge.py`, `tests/test_app.py`,
-  `tests/test_fix25_preview.py`, `tests/test_fix27_plan_request_and_switches.py`, `tests/test_fix31.py` to
-  `tests/test_fix38.py`, `tests/test_fix41*.py`, `tests/test_fix42.py`, `tests/test_one_settings_both_networks.py`,
-  `tests/test_runner.py`, `tests/test_zkapi.py`, `tests/test_oa_tickets.py`.
+- Tests that build the token URL or call `page_url`: `tests/pytest/test_bridge.py`, `tests/pytest/test_app.py`,
+  `tests/pytest/test_fix25_preview.py`, `tests/pytest/test_fix27_plan_request_and_switches.py`, `tests/pytest/test_fix31.py` to
+  `tests/pytest/test_fix38.py`, `tests/pytest/test_fix41*.py`, `tests/pytest/test_fix42.py`, `tests/pytest/test_one_settings_both_networks.py`,
+  `tests/pytest/test_runner.py`, `tests/pytest/test_zkapi.py`, `tests/pytest/test_oa_tickets.py`.
 
 ## What to build
 
@@ -94,7 +94,7 @@ npm --prefix web run build
 cd evidence/attack_suite_v1 && python harness/run_suite.py --validate && python harness/run_suite.py --out results/scratch
 ```
 
-Known failures that are not regressions: `tests/test_oa_tickets.py` (2 tests, Windows file permission check) and
+Known failures that are not regressions: `tests/pytest/test_oa_tickets.py` (2 tests, Windows file permission check) and
 attack cases MAL-006, TAM-008, TAM-009. Anything else turning red is a regression.
 
 ## Rules

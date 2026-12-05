@@ -21,11 +21,11 @@
   - `PLAIN_ETH_SEND_GAS` (21,000), `PREVIEW_CONTRACT_CALL_GAS` (120,000), `_is_plain_eth_send`, `estimate_first_tx_gas`: replace `eth_estimateGas` with fixed gas constants while keeping EIP-1559/gas-price RPC lookups (E-4).
 
 ## Tests added and edited
-- Added `tests/test_fix71_signing_policy.py` (27 tests covering A-1..A-4 and E-4).
+- Added `tests/pytest/test_fix71_signing_policy.py` (27 tests covering A-1..A-4 and E-4).
 - Existing test assertions updated for intentional FIX71 behaviour changes (outside the four product files):
-  - `tests/test_dag.py`: updated `aa_commits` assertions for broadcast-kept / pre-broadcast-released reservations (A-1: lines 1532, 3242, 3263, 3342, 3373, 4424, 4475, 4579, 4634, 4686); updated `test_fix6_half_of_amount_behaves_as_before` to require a card click for `math(<amount_1> / 2)` (A-2); updated `test_f10_whole_eth_send_refuses_when_fee_cannot_be_estimated` to fail fee-price RPC calls instead of `eth_estimateGas` (E-4).
-  - `tests/test_app.py`: updated `test_new06_session_cancel_during_pending_poll_reports_tx_pending_with_hash` `aa_commits` assertion from `[]` to `len == 1` (A-1).
-  - `tests/test_fix25_preview.py`: updated `test_swap_example_approve_then_swap_and_send_no_duplicate_approval` preview fee from `0.001 ETH` (mocked 50k gas) to `0.0024 ETH` (`PREVIEW_CONTRACT_CALL_GAS = 120_000` at 20 gwei) (E-4).
+  - `tests/pytest/test_dag.py`: updated `aa_commits` assertions for broadcast-kept / pre-broadcast-released reservations (A-1: lines 1532, 3242, 3263, 3342, 3373, 4424, 4475, 4579, 4634, 4686); updated `test_fix6_half_of_amount_behaves_as_before` to require a card click for `math(<amount_1> / 2)` (A-2); updated `test_f10_whole_eth_send_refuses_when_fee_cannot_be_estimated` to fail fee-price RPC calls instead of `eth_estimateGas` (E-4).
+  - `tests/pytest/test_app.py`: updated `test_new06_session_cancel_during_pending_poll_reports_tx_pending_with_hash` `aa_commits` assertion from `[]` to `len == 1` (A-1).
+  - `tests/pytest/test_fix25_preview.py`: updated `test_swap_example_approve_then_swap_and_send_no_duplicate_approval` preview fee from `0.001 ETH` (mocked 50k gas) to `0.0024 ETH` (`PREVIEW_CONTRACT_CALL_GAS = 120_000` at 20 gwei) (E-4).
 
 ## Attack-suite cases now passing (6)
 - `TAM-R01`, `TAM-R02`: pass (`signed` with `decision: approved`, `expect.auto: false`, card shows `"calculated"`; `known_failure` removed).
@@ -39,4 +39,4 @@
 
 ## Not fixed (documented limitations)
 - Calculated amounts from math over user placeholders still reach an approval card (same documented limitation as TAM-003/TAM-013); FIX71 A-2 guarantees they can never bypass the card via no-click signing.
-- No files outside the listed product files, `TAM-R01..R06`, `docs/surfaced/FIX71.md`, `tests/test_fix71_signing_policy.py`, and the 3 test files noted above were modified.
+- No files outside the listed product files, `TAM-R01..R06`, `docs/surfaced/FIX71.md`, `tests/pytest/test_fix71_signing_policy.py`, and the 3 test files noted above were modified.

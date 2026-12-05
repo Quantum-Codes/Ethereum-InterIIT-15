@@ -60,13 +60,13 @@
 - **Risk if left as is:** If a user hastily confirms an `[UNTRUSTED]` sign prompt (or if caps are absent/generous), hostile document/paste contents or expired Permit2 allowances can cause unintended transfers or branch execution.
 
 ## 7. Static-check error precedence and WP8 `policy/` dependency for execution tests
-- **Where:** `src/access_layer/dag/static_checks.py` (Check 3 and Check 7), `tests/test_dag.py` (`test_wp7_executor_new_sign_tools_with_patched_policy`), `src/access_layer/policy/caps.py`, `src/access_layer/policy/summaries.py`
+- **Where:** `src/access_layer/dag/static_checks.py` (Check 3 and Check 7), `tests/pytest/test_dag.py` (`test_wp7_executor_new_sign_tools_with_patched_policy`), `src/access_layer/policy/caps.py`, `src/access_layer/policy/summaries.py`
 - **Question:** Two error-precedence choices and one test monkeypatch depend on conventions not yet finalized across WPs:
   1. Check 3 tests `attachment_position` before `unknown_attachment`, so an unknown `<doc_99>` placed inside a string or wrong argument raises `attachment_position` rather than `unknown_attachment`.
   2. Check 7 checks `<output_k>` in `doc_search` args (`wallet_data_in_query`) before checking `node.parents` (`doc_search_has_parents`), so a `doc_search` node given `<output_1>` raises `wallet_data_in_query` even when `parents` implicitly lists that dependency; when `parents` has an edge without an `<output_k>` arg, `doc_search_has_parents` fires.
-  3. In `tests/test_dag.py:test_wp7_executor_new_sign_tools_with_patched_policy`, `spend_of`, `summarize`, `verify_mined`, and `_balance_check` are monkeypatched on `access_layer.dag.executor`, with `fake_spend_of` returning `Decimal(1)` for `revoke_allowance` because current `CapLedger` rejects `amount <= 0` until WP8 lands.
-- **What I did for now:** Kept these orders cleanly testable and deterministic, and documented the WP8 monkeypatch scope clearly in `tests/test_dag.py`. Also note: per `COMMON.md` Rule 8 and prompt instructions, **no shell commands or pytest runs were executed** in this turn, so all WP7 code and test additions remain unexecuted on disk.
+  3. In `tests/pytest/test_dag.py:test_wp7_executor_new_sign_tools_with_patched_policy`, `spend_of`, `summarize`, `verify_mined`, and `_balance_check` are monkeypatched on `access_layer.dag.executor`, with `fake_spend_of` returning `Decimal(1)` for `revoke_allowance` because current `CapLedger` rejects `amount <= 0` until WP8 lands.
+- **What I did for now:** Kept these orders cleanly testable and deterministic, and documented the WP8 monkeypatch scope clearly in `tests/pytest/test_dag.py`. Also note: per `COMMON.md` Rule 8 and prompt instructions, **no shell commands or pytest runs were executed** in this turn, so all WP7 code and test additions remain unexecuted on disk.
 - **Options:**
   1. Reorder Check 3 / Check 7 error checks if different precedence is desired.
-  2. Run `.venv/Scripts/python.exe -m pytest -q` now (by orchestrator) and replace the WP8 monkeypatch in `tests/test_dag.py` once WP8 updates `policy/`.
+  2. Run `.venv/Scripts/python.exe -m pytest -q` now (by orchestrator) and replace the WP8 monkeypatch in `tests/pytest/test_dag.py` once WP8 updates `policy/`.
 - **Risk if left as is:** Until pytest is executed and WP8 merges `policy/` support for `revoke_allowance`, `approve_permit2`, `sign_permit2_permit`, and `transferfrom`, full unpatched end-to-end execution of the 4 new sign tools and pytest verification of WP7 changes are pending.

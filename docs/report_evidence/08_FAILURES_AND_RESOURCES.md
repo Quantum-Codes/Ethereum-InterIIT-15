@@ -230,20 +230,20 @@ Evaluated 150 validated cases (`60 easy, 52 medium, 38 hard`), Q4_K_M GGUFs, str
     - **FIX28:** `832 passed in 19.31s`, build `✓ built in 3.38s`
     - **FIX29:** `833 passed in 18.29s`, build `✓ built in 3.40s`
     - **FIX30:** `835 passed in 15.35s`, build `✓ built in 3.06s` (`FIX30.md` lines 5–6)
-    - **FIX31:** `842 passed in 27.72s`, build `✓ built in 6.81s` (`FIX31.md` lines 5–6; `+7` tests in `tests/test_fix31.py`)
-    - **FIX32:** `848 passed in 20.51s`, build `✓ built in 3.92s` (`FIX32.md` lines 5–6; `+6` tests in `tests/test_fix32.py`)
-    - **FIX33:** `861 passed in 15.68s`, build `✓ built in 3.03s` (`FIX33.md` lines 5–6; `+13` tests in `tests/test_fix33.py`, plus **8 pre-FIX33 assertions updated** in `tests/test_dag.py` and `tests/test_policy.py`, `FIX33.md` lines 22–23)
-    - **FIX34:** `868 passed in 16.46s`, build `✓ built in 3.62s` (`FIX34.md` lines 5–6; `+7` tests in `tests/test_fix34.py`, plus `test_allowance_tools.py` & `test_dag.py` updated for `"sushiswap"`)
-    - **FIX35:** `874 passed in 19.88s`, build `✓ built in 3.55s` (`FIX35.md` lines 5–6; `+6` tests in `tests/test_fix35.py`, plus `test_fix32.py` README assertion updated)
+    - **FIX31:** `842 passed in 27.72s`, build `✓ built in 6.81s` (`FIX31.md` lines 5–6; `+7` tests in `tests/pytest/test_fix31.py`)
+    - **FIX32:** `848 passed in 20.51s`, build `✓ built in 3.92s` (`FIX32.md` lines 5–6; `+6` tests in `tests/pytest/test_fix32.py`)
+    - **FIX33:** `861 passed in 15.68s`, build `✓ built in 3.03s` (`FIX33.md` lines 5–6; `+13` tests in `tests/pytest/test_fix33.py`, plus **8 pre-FIX33 assertions updated** in `tests/pytest/test_dag.py` and `tests/pytest/test_policy.py`, `FIX33.md` lines 22–23)
+    - **FIX34:** `868 passed in 16.46s`, build `✓ built in 3.62s` (`FIX34.md` lines 5–6; `+7` tests in `tests/pytest/test_fix34.py`, plus `test_allowance_tools.py` & `test_dag.py` updated for `"sushiswap"`)
+    - **FIX35:** `874 passed in 19.88s`, build `✓ built in 3.55s` (`FIX35.md` lines 5–6; `+6` tests in `tests/pytest/test_fix35.py`, plus `test_fix32.py` README assertion updated)
     - **FIX36 (17 Nov):** `876 passed in 15.69s`, web build `✓ built in 3.16s` (`FIX36.md` lines 5–6; `WORKLOG.md` line 865; `+2` tests in `test_dag.py` & `test_front.py`, plus `4` pre-FIX36 assertions updated in `test_front.py` & `test_app.py`)
-    - **FIX37–FIX47 (latest, 30 Nov 2026):** **`1,316 passed, 2 failed`** (the 2 failures are known Windows-only POSIX `0o600` file-permission checks in `tests/test_oa_tickets.py`), web build **`pass` (`tsc --noEmit && vite build`, 0 errors)** (`FIX47.md` lines 85–86).
+    - **FIX37–FIX47 (latest, 30 Nov 2026):** **`1,316 passed, 2 failed`** (the 2 failures are known Windows-only POSIX `0o600` file-permission checks in `tests/pytest/test_oa_tickets.py`), web build **`pass` (`tsc --noEmit && vite build`, 0 errors)** (`FIX47.md` lines 85–86).
     - **Attack suite (`evidence/attack_suite_v1/`, 30 Nov 2026):** **`159` cases** (`0` invalid): **`83` pass**, **`7` `known_failure`** (plus `1` skipped `known_failure`, `EXT-012`), **`3` red** (`MAL-006`, `TAM-008`, `TAM-009`), **`66` skipped** (need `--llm`; invalidated by `FIX39/40/42` prompt changes and scheduled for post-freeze rerun).
 - **Web JS test gap:** `web/package.json` defines only `dev` and `build` (`tsc --noEmit && vite build`); no JavaScript/DOM unit test runner is installed (`code/web/package.json` lines 6–9; `code/docs/surfaced/FIX25.md` line 65). — `IN CODE`
 - **Historical pytest & build failures resolved during development (`code/docs/WORKLOG.md`):**
   - **FIX11 (15 Nov):** First test run failed **88 tests** due to missing `TokenList.all` and missing `bip39_english.txt` wordlist (lines 470–473).
   - **FIX3A / FIX4A (14 Nov):** Landed with **7 failing tests** (misplaced helper block in `app/session.py`, literals outside 2..20, Node vs string comparison) and **10 failing tests** (obsolete paste attachment tests) respectively (lines 256, 261–263, 302–303).
   - **FIX7B (15 Nov):** Copied `reference_experiments/.../hidden_text_filter.py` failed to import until an indentation bug at line 570 was fixed (lines 395–396).
-  - **FIX26 / FIX27 / FIX33 / FIX34 / FIX35 / FIX36 test coupling:** FIX26 broke `tests/test_bridge.py::test_fix13_web_ui_reader_toggle_contract` (`FIX26.md` line 26); FIX27 broke `tests/test_app.py::_run_deny_scenario` (`FIX27.md` lines 80–83); FIX33 required updating `8` pre-FIX33 assertions (`FIX33.md` line 22); FIX34 updated `DEFAULT_SPENDERS` checks in `test_allowance_tools.py` & `test_dag.py` (`FIX34.md` line 26); FIX35 removed the FIX32 `_session_token_list()` stop-gap and updated `test_fix32.py` (`FIX35.md` lines 13, 18); FIX36 updated `4` `angle_bracket_in_input` tests (`FIX36.md` lines 19–22).
+  - **FIX26 / FIX27 / FIX33 / FIX34 / FIX35 / FIX36 test coupling:** FIX26 broke `tests/pytest/test_bridge.py::test_fix13_web_ui_reader_toggle_contract` (`FIX26.md` line 26); FIX27 broke `tests/pytest/test_app.py::_run_deny_scenario` (`FIX27.md` lines 80–83); FIX33 required updating `8` pre-FIX33 assertions (`FIX33.md` line 22); FIX34 updated `DEFAULT_SPENDERS` checks in `test_allowance_tools.py` & `test_dag.py` (`FIX34.md` line 26); FIX35 removed the FIX32 `_session_token_list()` stop-gap and updated `test_fix32.py` (`FIX35.md` lines 13, 18); FIX36 updated `4` `angle_bracket_in_input` tests (`FIX36.md` lines 19–22).
   - **Tracked `.pyc` noise:** Compiled `__pycache__/*.pyc` files under `src/` are tracked by git and show modified after every pytest run (`WORKLOG.md` lines 700–701).
 - **Agent-runner & packaging failures (`code/docs/WORKLOG.md`):**
   - **Detached chain killed & credits exhausted (15 Nov):** Session end killed running FIX18/FIX19 chains (leaving 2 failing FIX18 tests); Gemini credits hit `"AI credits balance is too low"` at ~20:33 on 15 Nov (and again at 13:36 on 16 Nov); commit `c8bcc09` (`FIX20`) committed with **zero code** because the chain script checked only `pytest` pass and ignored `AGY_ERROR` in the log; `FIX19.log` and `FIX20.log` were overwritten by a duplicate start (lines 577–581, 602–621, 714).
@@ -440,7 +440,7 @@ Evaluated 150 validated cases (`60 easy, 52 medium, 38 hard`), Q4_K_M GGUFs, str
 .venv/Scripts/python.exe -m pytest -q
 npm --prefix web run build
 ```
-(`code/pytest.ini` sets `pythonpath = src`, `testpaths = tests`; latest verified totals as of `FIX47` on 30 Nov 2026: **`1,316 passed, 2 failed`** — the 2 failures are known Windows-only POSIX `0o600` file-permission checks in `tests/test_oa_tickets.py` — and web build **`pass`** (`tsc --noEmit && vite build`, 0 errors), `FIX47.md` lines 85–86.)
+(`code/pytest.ini` sets `pythonpath = src`, `testpaths = tests`; latest verified totals as of `FIX47` on 30 Nov 2026: **`1,316 passed, 2 failed`** — the 2 failures are known Windows-only POSIX `0o600` file-permission checks in `tests/pytest/test_oa_tickets.py` — and web build **`pass`** (`tsc --noEmit && vite build`, 0 errors), `FIX47.md` lines 85–86.)
 
 ### 3.3 Planner Benchmark v1 (`code/evidence/planner_benchmark_submission/README.md` lines 251–268)
 

@@ -16,7 +16,7 @@
 
 ## Tests added
 
-- **`tests/test_fix78_config_repro.py`** (5 tests):
+- **`tests/pytest/test_fix78_config_repro.py`** (5 tests):
   - `test_shipped_settings_planner_mode_matches_readme`
   - `test_requirements_declare_onnxruntime_and_suite_inherits`
   - `test_readmes_document_suite_and_versions`
@@ -42,4 +42,4 @@ None — FIX78 changes shipped configuration, dependency declarations, documenta
 
 ## Files touched outside spec list
 
-None (only listed files, `tests/test_fix78_config_repro.py`, and this report).
+None (only listed files, `tests/pytest/test_fix78_config_repro.py`, and this report).

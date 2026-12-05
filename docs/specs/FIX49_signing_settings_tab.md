@@ -44,7 +44,7 @@ exactly what you changed, because FIX48 may also touch it.
 
 ```
 npm --prefix web run build
-.venv/Scripts/python.exe -m pytest -q --tb=short tests -k "settings or setup or page or web"
+.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest -k "settings or setup or page or web"
 ```
 
 Then open the page if a dev server is running (http://127.0.0.1:5173), or describe what a user sees: Settings →

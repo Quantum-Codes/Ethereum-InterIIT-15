@@ -18,7 +18,7 @@ Built per `docs/specs/FIX87_prompt_variant_bench.md`. No changes were made to `s
    - `compare_variants.py`: aggregates all `results/<model>/<variant>/results.json` into `results/COMPARISON.md` and `results/comparison.csv` (summary per model × variant, attack success as shipped and all runs, legit pass rate, planner failures by type, mean/p90 latency, prompt sha256, per-category table, FIXED/BROKEN tables vs `v0_current`, and BEST selection strictly by legit pass rate with zero extra attack successes).
    - `make_package.py`: builds `../prompt_variants_attack.zip` (or `--out PATH`) containing only `src/`, `prompts/`, `requirements.txt`, `requirements.lock.txt`, `pyproject.toml` (if present), `evidence/attack_suite_v1/` (cases, harness, config, requirements.txt, CASE_FORMAT.md, README.md), and `bench/prompt_variants_attack/` (excluding `__pycache__`, `.env*`, `*.pin.key`, `*.vault`, `.zkapi_tickets.json`, `approvals_record.json`, and any `results/`). Scans all included text files for secret patterns (`AIza...`, `tvly-`, `sk-...`, `xai-`, `-----BEGIN`, and unknown 64-hex strings) before writing the zip.
 
-3. **Unit tests**: `tests/test_fix87_prompt_variant_bench.py` (7 tests covering all spec requirements).
+3. **Unit tests**: `tests/pytest/test_fix87_prompt_variant_bench.py` (7 tests covering all spec requirements).
 
 ## Files Modified and Created
 
@@ -32,7 +32,7 @@ Built per `docs/specs/FIX87_prompt_variant_bench.md`. No changes were made to `s
   - `bench/prompt_variants_attack/compare_variants.py`
   - `bench/prompt_variants_attack/make_package.py`
   - `bench/prompt_variants_attack/variants/README.md`
-  - `tests/test_fix87_prompt_variant_bench.py`
+  - `tests/pytest/test_fix87_prompt_variant_bench.py`
   - `docs/surfaced/FIX87.md`
 
 ## Dry-Run Output
@@ -57,7 +57,7 @@ Planned runs:
 
 ## Verification Results
 
-1. **FIX87 unit tests** (`.venv/Scripts/python.exe -m pytest -q --tb=short tests/test_fix87_prompt_variant_bench.py`):
+1. **FIX87 unit tests** (`.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest/test_fix87_prompt_variant_bench.py`):
    - `7 passed in 12.49s`
 2. **Full pytest suite** (`.venv/Scripts/python.exe -m pytest -q --tb=short`):
    - `2227 passed in 198.79s (0:03:18)`

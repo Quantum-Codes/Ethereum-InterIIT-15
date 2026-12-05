@@ -37,4 +37,4 @@ No changes were made to `web/src/styles.css`, `examples/app_settings*.json`, `ex
 ## Build and test results
 
 - `npm --prefix web run build`: **PASS** (`tsc --noEmit && vite build`, built in 3.20s, 0 errors).
-- `.venv/Scripts/python.exe -m pytest -q --tb=short tests -k "settings or setup or page or web"`: **PASS** (`306 passed, 1078 deselected in 5.61s`).
+- `.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest -k "settings or setup or page or web"`: **PASS** (`306 passed, 1078 deselected in 5.61s`).

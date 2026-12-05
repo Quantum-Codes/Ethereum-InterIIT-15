@@ -5,7 +5,7 @@ Read `docs/specs/COMMON.md` first. Surfaced file: `docs/surfaced/WP2.md`.
 ## Files you own
 - `src/access_layer/tools/websearch.py` (rewrite)
 - `src/access_layer/webfetch/` (new package: `__init__.py`, `fetch.py`, `visible_text.py`, `search.py`, `validate.py`)
-- `tests/test_websearch.py` (new). Remove the old websearch test from `tests/test_read_tools.py` ONLY (you may
+- `tests/pytest/test_websearch.py` (new). Remove the old websearch test from `tests/pytest/test_read_tools.py` ONLY (you may
   delete that one test function there and nothing else in that file).
 
 Reference only, do not import from it: `reference_experiments/Code Experiments/hidden_text_filter.py` is the

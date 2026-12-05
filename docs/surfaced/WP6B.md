@@ -66,16 +66,16 @@
 - Options: Adjust `<=` to `<` in `get_permit2_allowance.py` if exact Solidity `>` parity at the boundary second is preferred; allow `ctx.spenders.get("permit2", PERMIT2)` if custom local Permit2 deployments are needed on non-fork chains.
 - Risk if left as is: At the exact `expiration == now_ts` second, `get_permit2_allowance` conservatively warns `expired=True` 1 second before Permit2 reverts on-chain.
 
-## 9. Existing `tests/test_dag.py` fixtures outside WP6B owned files
-- Where: `tests/test_dag.py:make_tools` lines 237-249 (outside WP6B owned files)
-- Question: `tests/test_dag.py` constructs `Fake` entries for `approve` and `permit` with `spender` accepted `["crypto_address", "string"]` and delegates to `REAL_TOOLS`. Any test in `tests/test_dag.py` relying on `approve`/`permit` accepting `crypto_address` in `spec.args` or `"uniswap"` resolving to `PERMIT2` will diverge from the updated `REAL_TOOLS`.
-- What I did for now: Left `tests/test_dag.py` untouched per Rule 5.
-- Options: Update `tests/test_dag.py` in the DAG/integration pass to align `Fake` specs and expectations with WP6B.
+## 9. Existing `tests/pytest/test_dag.py` fixtures outside WP6B owned files
+- Where: `tests/pytest/test_dag.py:make_tools` lines 237-249 (outside WP6B owned files)
+- Question: `tests/pytest/test_dag.py` constructs `Fake` entries for `approve` and `permit` with `spender` accepted `["crypto_address", "string"]` and delegates to `REAL_TOOLS`. Any test in `tests/pytest/test_dag.py` relying on `approve`/`permit` accepting `crypto_address` in `spec.args` or `"uniswap"` resolving to `PERMIT2` will diverge from the updated `REAL_TOOLS`.
+- What I did for now: Left `tests/pytest/test_dag.py` untouched per Rule 5.
+- Options: Update `tests/pytest/test_dag.py` in the DAG/integration pass to align `Fake` specs and expectations with WP6B.
 - Risk if left as is: Existing or future `test_dag.py` assertions checking `approve`/`permit` accepted kinds or `"uniswap"` spender address may fail.
 
 ## 10. Tests not executed (Rule 8: no shell commands)
-- Where: `tests/test_allowance_tools.py`, `tests/test_sign_tools.py`, `tests/test_read_tools.py`
+- Where: `tests/pytest/test_allowance_tools.py`, `tests/pytest/test_sign_tools.py`, `tests/pytest/test_read_tools.py`
 - Question: Rule 8 prohibits running shell commands, so `pytest` was not executed in this session.
 - What I did for now: Verified all modified and new files by reading and cross-checking imports, ABI selectors, byte offsets, type hints, and assertions against `core/` and existing tests.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_allowance_tools.py tests/test_sign_tools.py tests/test_read_tools.py` (and the full suite).
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_allowance_tools.py tests/pytest/test_sign_tools.py tests/pytest/test_read_tools.py` (and the full suite).
 - Risk if left as is: Any runtime, import, or cross-WP test issue will only surface when the orchestrator runs pytest.

@@ -33,7 +33,7 @@
 
 ## 2. FIX80: banded scans and size limit
 
-The samples were made with `ocr_samples/fix80/make_fix80_samples.py`, the same method as `tests/test_fix80_banded_scans.py`:
+The samples were made with `ocr_samples/fix80/make_fix80_samples.py`, the same method as `tests/pytest/test_fix80_banded_scans.py`:
 
 | File | Size | Request | Result |
 |---|---|---|---|

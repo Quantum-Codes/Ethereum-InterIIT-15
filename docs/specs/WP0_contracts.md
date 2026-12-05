@@ -7,7 +7,7 @@ Read `docs/specs/COMMON.md` first. Surfaced file: `docs/surfaced/WP0.md`.
 - `src/access_layer/core/policy_config.py` (new)
 - `src/access_layer/core/__init__.py` (exports only)
 - `src/access_layer/dag/models.py`
-- `tests/test_contracts.py` (new)
+- `tests/pytest/test_contracts.py` (new)
 
 Existing tests must keep passing: keep every existing field and default working. Additions only, except
 where stated.
@@ -51,6 +51,6 @@ Replace `origin: str = "user"` with `origins: set[str] = {"user"}`. Accept the l
 anything else raises `ModuleError("dag.models", "bad_origin", ...)`.
 Add a read-only property `trusted` (true if origins contain `user` or `address_book`).
 
-## Tests (`tests/test_contracts.py`)
+## Tests (`tests/pytest/test_contracts.py`)
 Optional-argument ordering rule; PolicyConfig validation (each failure); DictEntry legacy `origin`, bad
 origin, `trusted` for each origin and for mixed sets; ToolContext defaults.

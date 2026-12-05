@@ -37,7 +37,7 @@ Set Settings → "Read documents and web pages with: Cloud model", refresh the p
 "This computer's model", and a web lookup then fails with "The local AI model isn't running right now". Fix: persist
 the reader choice with the other settings (same save path as the other AI Model settings, so it survives a page
 refresh and an app restart), and show the saved value after login. Add it to the settings-persistence test
-(`tests/test_settings_save_and_persist.py`) like the other fields.
+(`tests/pytest/test_settings_save_and_persist.py`) like the other fields.
 
 ## Tests
 
@@ -52,7 +52,7 @@ refresh and an app restart), and show the saved value after login. Add it to the
 npm --prefix web run build
 ```
 
-Known failures that are not regressions: `tests/test_oa_tickets.py` (2), 2 Helios tests. A failing test about gas
+Known failures that are not regressions: `tests/pytest/test_oa_tickets.py` (2), 2 Helios tests. A failing test about gas
 fees or the preview fee line may be FIX57's: say so instead of fixing it.
 
 ## Rules

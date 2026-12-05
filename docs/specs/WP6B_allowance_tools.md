@@ -3,7 +3,7 @@
 Read `docs/specs/COMMON.md` first; every rule applies, above all rule 7 (surface, do not decide).
 Surfaced file: `docs/surfaced/WP6B.md`. Then read every file in `src/access_layer/tools/`,
 `src/access_layer/core/abi.py`, `src/access_layer/core/tokens.py`, `src/access_layer/policy/allowance.py`,
-`tests/test_sign_tools.py`, `tests/test_read_tools.py`.
+`tests/pytest/test_sign_tools.py`, `tests/pytest/test_read_tools.py`.
 
 Another agent (WP6A) is working in parallel on `tools/doc_search.py`, `tools/websearch.py`,
 `core/contracts.py` and `webfetch/validate.py`. Do not touch them.
@@ -13,7 +13,7 @@ Another agent (WP6A) is working in parallel on `tools/doc_search.py`, `tools/web
 - every file in `src/access_layer/tools/` EXCEPT `doc_search.py` and `websearch.py`
 - new: `tools/allowance.py`, `tools/transferfrom.py`, `tools/revoke_allowance.py`,
   `tools/approve_permit2.py`, `tools/sign_permit2_permit.py`, `tools/get_permit2_allowance.py`
-- `tests/test_allowance_tools.py` (new), `tests/test_sign_tools.py`, `tests/test_read_tools.py`
+- `tests/pytest/test_allowance_tools.py` (new), `tests/pytest/test_sign_tools.py`, `tests/pytest/test_read_tools.py`
 - `docs/modules/tools.md`: add one section per new tool and update `approve`/`permit`. WP6A edits the
   `doc_search` and `websearch` sections of the same file; leave those two sections alone.
 

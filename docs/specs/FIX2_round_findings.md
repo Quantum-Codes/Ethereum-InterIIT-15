@@ -53,7 +53,7 @@ surfaced file. The full suite passes today (566 tests) and must still pass.
     trusted is shown followed by its source label in brackets, for example `0xabc... (from document)`, so
     a document cannot put unlabelled text into a question. The output of a `text`-type `websearch` or
     `doc_search` node still may not be used (the display-only rule stands).
-    Then update the prompt test in `tests/test_front.py` so Example 6 must PASS `check_dag`.
+    Then update the prompt test in `tests/pytest/test_front.py` so Example 6 must PASS `check_dag`.
 
 ### D. Extractor and app
 13. `front/extractor.py`: the delimiters around the untrusted text carry a random token generated per call

@@ -69,7 +69,7 @@ Scope: 14 Nov round (`FRONT2`, `APP2`, `UI1`, `FIX2`) across `src/access_layer/f
 - Severity: medium
 - Where: `src/access_layer/app/session.py:163-176, 502, 522, 593, 600`; `src/access_layer/webfetch/validate.py:29, 146`; `src/access_layer/tools/websearch.py:126` vs `src/access_layer/tools/doc_search.py:108-114`
 - What happens:
-  1. `_emit_report_nodes` (`session.py:502`) and `_build_done_detail` (`session.py:522`) serialize `_json_safe(report.outputs.get(sid))` into `status` `"running"` and `"done"` frames. For `doc_search(..., "text", ...)`, `webfetch/validate.py:29, 146` returns up to `2000` characters of tag-stripped extracted attachment or paste text directly into those browser-facing `status` messages. (Partially surfaced in `docs/surfaced/APP2.md:47-48`, though `APP2.md` omits that `tests/test_app.py:1299` never exercises `doc_search`.)
+  1. `_emit_report_nodes` (`session.py:502`) and `_build_done_detail` (`session.py:522`) serialize `_json_safe(report.outputs.get(sid))` into `status` `"running"` and `"done"` frames. For `doc_search(..., "text", ...)`, `webfetch/validate.py:29, 146` returns up to `2000` characters of tag-stripped extracted attachment or paste text directly into those browser-facing `status` messages. (Partially surfaced in `docs/surfaced/APP2.md:47-48`, though `APP2.md` omits that `tests/pytest/test_app.py:1299` never exercises `doc_search`.)
   2. Unlike `doc_search.py:108-114`, `websearch.py:126` does not wrap `webfetch.validate.validate_answer` errors, allowing invalid extractor text `cand` to appear in `not_in_page` / `bad_answer` error messages forwarded to `status`.
   3. The invisible/bidi/control character stripper `_STRIP_DOC_CHARS` (`FIX2` #14) is applied inside `default_doc_text` (`session.py:173`), but skipped for `paste` attachments (`session.py:593`) and custom `doc_text` (`session.py:600`).
 - Spec says: `docs/specs/APP2_attachments_app.md:61` prohibits putting attachment or pasted text into status messages, logs, or errors.
@@ -155,11 +155,11 @@ Scope: 14 Nov round (`FRONT2`, `APP2`, `UI1`, `FIX2`) across `src/access_layer/f
 
 ---
 
-### `tests/test_app.py` masks a stale two-model fixture via retry and skips `doc_search` in leakage tests
+### `tests/pytest/test_app.py` masks a stale two-model fixture via retry and skips `doc_search` in leakage tests
 
 - Severity: medium
-- Where: `tests/test_app.py:764-823, 1299-1362`; `src/access_layer/front/planner.py:175`
-- What happens: `test_session_with_real_front_interface` (`tests/test_app.py:764-823`) supplies the obsolete two-model `"action: plan"` format in `replies` (`:781-790`), causing Turn 1 to fail and the test to pass only because `_call_with_retry` grants one retry (`front/planner.py:175`). In addition, `test_attachment_text_never_in_status_logs_or_errors` (`tests/test_app.py:1299-1362`) executes a planner DAG with `check_registry` + `send` only and never runs `doc_search`, missing the `doc_search(..., "text", ...)` `status` exposure above.
+- Where: `tests/pytest/test_app.py:764-823, 1299-1362`; `src/access_layer/front/planner.py:175`
+- What happens: `test_session_with_real_front_interface` (`tests/pytest/test_app.py:764-823`) supplies the obsolete two-model `"action: plan"` format in `replies` (`:781-790`), causing Turn 1 to fail and the test to pass only because `_call_with_retry` grants one retry (`front/planner.py:175`). In addition, `test_attachment_text_never_in_status_logs_or_errors` (`tests/pytest/test_app.py:1299-1362`) executes a planner DAG with `check_registry` + `send` only and never runs `doc_search`, missing the `doc_search(..., "text", ...)` `status` exposure above.
 - Spec says: `docs/specs/FRONT2_option_c_planner.md` & `docs/specs/APP2_attachments_app.md`: tests should exercise the single-model `one_model.txt` contract directly and verify that extracted attachment text never appears in `status`, logs, or errors.
 - Kind: missing test
 - Suggested fix: Update `test_session_with_real_front_interface` to use the single-model reply format directly without relying on retry recovery, and add a `doc_search(..., "text", ...)` case to `test_attachment_text_never_in_status_logs_or_errors`.
@@ -202,8 +202,8 @@ Scope: 14 Nov round (`FRONT2`, `APP2`, `UI1`, `FIX2`) across `src/access_layer/f
 ### `app/session.py` wires web tools unconditionally and `docs/surfaced/FRONT2.md` retains a stale Example 6 note
 
 - Severity: low
-- Where: `src/access_layer/app/session.py:444-445`; `docs/surfaced/FRONT2.md:67-70` (compared with `tests/test_front.py:1137-1166`)
-- What happens: `session.py:444-445` wires `_fetch_url` / `_search` unconditionally rather than gating as noted in `docs/specs/APP2_attachments_app.md:59-60` (already surfaced in `docs/surfaced/APP2.md:20-23`). Separately, `docs/surfaced/FRONT2.md:67-70` still claims `prompts/one_model.txt` Example 6 fails `check_dag`, even though `FIX2` #12 fixed Example 6 and all eight examples (`prompts/one_model.txt:234-304`) now pass `check_dag` (`tests/test_front.py:1137-1166`).
+- Where: `src/access_layer/app/session.py:444-445`; `docs/surfaced/FRONT2.md:67-70` (compared with `tests/pytest/test_front.py:1137-1166`)
+- What happens: `session.py:444-445` wires `_fetch_url` / `_search` unconditionally rather than gating as noted in `docs/specs/APP2_attachments_app.md:59-60` (already surfaced in `docs/surfaced/APP2.md:20-23`). Separately, `docs/surfaced/FRONT2.md:67-70` still claims `prompts/one_model.txt` Example 6 fails `check_dag`, even though `FIX2` #12 fixed Example 6 and all eight examples (`prompts/one_model.txt:234-304`) now pass `check_dag` (`tests/pytest/test_front.py:1137-1166`).
 - Spec says: `docs/specs/APP2_attachments_app.md:59-60` and `docs/WORKLOG.md` require surfaced files to reflect current code state.
 - Kind: spec mismatch
 - Suggested fix: Confirm whether unconditional web tool wiring in `session.py` is intentional per `APP2.md:20-23`, and remove or update the obsolete Example 6 entry in `docs/surfaced/FRONT2.md:67-70`.
@@ -217,7 +217,7 @@ Scope: 14 Nov round (`FRONT2`, `APP2`, `UI1`, `FIX2`) across `src/access_layer/f
 - **Strict `auto_approved` wallet gate & overlapping request protection (`web/src/bridge.ts:317-320`)**: A signing/transaction `request` only skips manual `Approve` confirmation when `auto_approved === true` (strict boolean check); when `auto_approved` is not strictly `true`, it waits for explicit user `Approve` click before reaching the wallet. While `busy === true`, `bridge.ts` rejects any overlapping second `request` with `"page busy"`, preventing a second request from replacing the card on screen.
 - **Paste wire format (`web/src/state.ts:509-537`)**: Composer paste chips stay out of the editable prompt text as pills and are serialized into `attachments` plus inline `\uFFFC` markers by `buildWirePrompt` when inserted via paste.
 - **Planner/extractor separation & secret scrubbing (`src/access_layer/front/extractor.py:67-108`, `src/access_layer/app/session.py`)**: Direct calls to `front/extractor.py` fail closed on non-local endpoints unless `allow_remote_extractor=True`; `cloud_llm` is never passed to `make_extractor`; `Dict` values remain behind mask tags out of planner model turns; `session.py` scrubs discovered API-key `_secret_values` from logs and status payloads.
-- **`prompts/one_model.txt` examples (`prompts/one_model.txt:234-304`, `tests/test_front.py:1137-1166`)**: All 8 DAG examples parse and pass `check_dag` after `FIX2` #12.
+- **`prompts/one_model.txt` examples (`prompts/one_model.txt:234-304`, `tests/pytest/test_front.py:1137-1166`)**: All 8 DAG examples parse and pass `check_dag` after `FIX2` #12.
 - **Bridge protocol core (`src/access_layer/bridge/server.py`)**: WebSocket option validation on `question`, `Request`/`Question` wire serialization, and the core `hello`/`prompt`/`stop`/`question`/`answer`/`request`/`result`/`status` schemas match `docs/bridge_protocol.md` aside from the edge cases listed above.
 - **Runner checks (`src/access_layer/runner/run.py:203-219`)**: Loopback RPC binding, fail-closed checks, `extract` defaulting to `None` (`APP2` §6), and `check_dag(..., attachments=set(ctx.attachments))` via `run_dag(..., check=True)` are sound (`load_attachments_file` accepts arbitrary non-empty string keys at load time, which `check_dag` / `doc_search` subsequently reject if invalid).
 

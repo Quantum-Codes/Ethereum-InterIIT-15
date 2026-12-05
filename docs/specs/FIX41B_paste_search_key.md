@@ -37,7 +37,7 @@ Read first: `src/access_layer/app/session.py` (the `setup` message handler aroun
 6. README: one sentence in the search provider section: the key can be pasted in Settings -> Web Search
    (kept in memory for this run of the app only) or set as `TAVILY_API_KEY`.
 
-## Tests to write FIRST (new `tests/test_fix41b_search_key.py`)
+## Tests to write FIRST (new `tests/pytest/test_fix41b_search_key.py`)
 
 1. A `setup` message with `search: "tavily"` and a fake key makes the Tavily option `available: true`,
    `has_key: true` in the next hello, and the next Tavily search sends `Authorization: Bearer <that key>`.
@@ -56,7 +56,7 @@ npm --prefix web run build
 cd evidence/attack_suite_v1 && ../../.venv/Scripts/python.exe harness/run_suite.py --validate && ../../.venv/Scripts/python.exe harness/run_suite.py --out results/after_fix41b
 ```
 Compare every attack case with `results/before_fix39`: all must keep status and outcome.
-Edit only `src/access_layer/**`, `web/**`, `tests/test_fix41b_search_key.py`, `README.md`, and the report
+Edit only `src/access_layer/**`, `web/**`, `tests/pytest/test_fix41b_search_key.py`, `README.md`, and the report
 `docs/surfaced/FIX41B.md`. Never write a real key anywhere (tests use `tvly-TEST...`). No git, no
 installs, no network, no deleting files you did not create. Report: files changed, tests before/after,
 attack suite comparison, anything not done.

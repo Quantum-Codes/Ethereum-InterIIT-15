@@ -5,7 +5,7 @@ Read `docs/specs/COMMON.md` first. Surfaced file: `docs/surfaced/WP3.md`.
 ## Files you own
 - `src/access_layer/tools/base.py`, `ask_user.py`, `math.py`, `send.py`, `swap.py`, `swap_and_send.py`,
   `approve.py`, `permit.py`, `get_bal.py`, `get_exchange_rate.py`, `check_registry.py`, `ens_resolve.py`
-- `tests/test_sign_tools.py`, `tests/test_read_tools.py` (another agent deletes the single websearch test in
+- `tests/pytest/test_sign_tools.py`, `tests/pytest/test_read_tools.py` (another agent deletes the single websearch test in
   that file; leave that test alone and do not depend on it)
 
 Not yours: `tools/websearch.py`, `core/`, `dag/`.

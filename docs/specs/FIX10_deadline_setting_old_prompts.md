@@ -32,7 +32,7 @@ arguments.
 - While there, remove from those files what the one-model prompt no longer has: `amount_sum`,
   `<paste_k>` attachment ids, and the 2..20 bound on literals (a literal is now any whole number).
 - Do not otherwise rewrite them. If a test checks how those files are built from parts, keep that rule
-  intact (read `tests/test_front.py`).
+  intact (read `tests/pytest/test_front.py`).
 
 ## When you finish
 Files changed, tests added, surfaced entries, anything not done with the reason.

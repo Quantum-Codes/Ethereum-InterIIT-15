@@ -51,12 +51,12 @@
 ## 4. Tests and check results
 
 - **New / updated tests**:
-  - `tests/test_fix59_approvals_names_and_time_markers.py` (6 tests): `describe_entries` `<:ago:SECONDS>` emission; `list_approvals` tool + `build_messages` across chains `1`, `31337`, `11155111` for Uniswap V2, Alice (contact, different case), and unknown address; `_format_list_approvals_text` multi-word labels, SushiSwap V2, Permit2, Sepolia contracts, off-by-one rejection, and tx-hash preservation.
-  - `tests/test_markers.py`: updated for `"ago"` marker kind, regex, round-trip, and bad-input rejection.
+  - `tests/pytest/test_fix59_approvals_names_and_time_markers.py` (6 tests): `describe_entries` `<:ago:SECONDS>` emission; `list_approvals` tool + `build_messages` across chains `1`, `31337`, `11155111` for Uniswap V2, Alice (contact, different case), and unknown address; `_format_list_approvals_text` multi-word labels, SushiSwap V2, Permit2, Sepolia contracts, off-by-one rejection, and tx-hash preservation.
+  - `tests/pytest/test_markers.py`: updated for `"ago"` marker kind, regex, round-trip, and bad-input rejection.
 - **`.venv/Scripts/python.exe -m pytest -q --tb=short`**: **1655 passed, 5 failed**:
-  - 2 known Windows-only failures: `tests/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file`, `tests/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code`.
-  - 2 known Windows-only Helios failures: `tests/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`, `tests/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`.
-  - 1 concurrent FIX58 test (not touched by FIX59): `tests/test_fix58_page_bugs.py::test_reader_cloud_warning_only_when_cloud_reader_actually_runs`.
+  - 2 known Windows-only failures: `tests/pytest/test_oa_tickets.py::test_redeem_end_to_end_writes_oa_sdk_ticket_file`, `tests/pytest/test_oa_tickets.py::test_crash_after_server_signs_resumes_without_reusing_the_code`.
+  - 2 known Windows-only Helios failures: `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_binary_that_cannot_run`, `tests/pytest/test_local_timeout_and_helios_check.py::test_helios_check_working_binary`.
+  - 1 concurrent FIX58 test (not touched by FIX59): `tests/pytest/test_fix58_page_bugs.py::test_reader_cloud_warning_only_when_cloud_reader_actually_runs`.
 - **`npm --prefix web run build`**: passed (`tsc --noEmit && vite build`, 0 errors).
 - **Failure log**: appended `FL-079` to `evidence/FAILURE_LOG.md`.
 

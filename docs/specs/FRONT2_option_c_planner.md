@@ -5,7 +5,7 @@ Surfaced file: `docs/surfaced/FRONT2.md`. Then read, in this order:
 `../Planning split decision (option C).md` is outside `code/` and you may not open it; everything you need
 from it is restated here. Read `docs/specs/FRONT1_planner.md` (the previous spec for these files),
 `prompts/one_model.txt`, `prompts/parts/`, `prompts/TEST_CASES.md`, every file in
-`src/access_layer/front/`, `tests/test_front.py`, `docs/specs/WP6A_doc_search.md`,
+`src/access_layer/front/`, `tests/pytest/test_front.py`, `docs/specs/WP6A_doc_search.md`,
 `docs/specs/WP6B_allowance_tools.md`, `docs/specs/WP7_dag_attachments.md` (all three are implemented),
 `bench/scripts/extract_complexity.py`.
 
@@ -25,7 +25,7 @@ measured that no local model ignores instructions hidden in a document. So:
   anything under `bench/` (the benchmark still uses them). If `dag_rules.txt` is shared with the builder
   prompt and your change would alter the builder prompt, copy what you need into a new
   `prompts/parts/one_dag_rules.txt` instead and surface it.
-- `tests/test_front.py`
+- `tests/pytest/test_front.py`
 - `docs/modules/front.md`
 
 ## Fixed interface (the app agent codes against exactly this)
@@ -147,7 +147,7 @@ Edit the existing prompt; keep its structure, numbering style and every rule tha
 - The extractor is meant for the LOCAL model only. `make_extractor` cannot know which model it was given,
   so state the requirement in the docstring and surface it.
 
-## Tests (`tests/test_front.py`, fake `LlmCall` only)
+## Tests (`tests/pytest/test_front.py`, fake `LlmCall` only)
 Keep every tagger and llm test. Replace the two-call planner tests with one-model equivalents covering the
 same behaviours (lookup, MULTIPLE, NONE, retry, `plan_failed`, invented placeholder, turn limit, no value in
 transcript). New: manifest format for each rule in tagger section 5; paste markers; attachment text absent

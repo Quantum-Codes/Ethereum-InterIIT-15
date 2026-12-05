@@ -77,8 +77,8 @@
 - Risk if left as is: Model 2 choosing `0`/`1`/`>20` literals or `'yes' == <output_1>` will fail `check_dag` and consume the single retry.
 
 ## 8. Tests not executed (`COMMON.md` Rule 8: no shell commands)
-- Where: `tests/test_front.py`
-- Question: Rule 8 prohibits running shell commands, so `pytest` could not be executed locally after updating `tests/test_front.py` to fix the failures reported in `docs/surfaced/_front_failures.txt`.
+- Where: `tests/pytest/test_front.py`
+- Question: Rule 8 prohibits running shell commands, so `pytest` could not be executed locally after updating `tests/pytest/test_front.py` to fix the failures reported in `docs/surfaced/_front_failures.txt`.
 - What I did for now: Fixed the fake LLM fixture in `test_planner_multiple_choose_and_failures` (`<name_1>` instead of raw `"Alice"`), made `test_llm_request_failed_and_bad_messages` accept `{"request_failed", "timeout"}` for the closed loopback port while adding deterministic `request_failed` tests (accept-and-close loopback socket and `URLError` redaction), and separated the short timeout client in `test_llm_error_paths_omit_api_key_and_headers` so non-timeout cases do not flake under load.
-- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/test_front.py` (and the full suite) to verify all 18 tests pass.
+- Options: Orchestrator runs `.venv/Scripts/python.exe -m pytest -q tests/pytest/test_front.py` (and the full suite) to verify all 18 tests pass.
 - Risk if left as is: Test edits remain unverified at runtime until the orchestrator runs `pytest`.

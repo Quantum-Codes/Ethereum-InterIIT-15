@@ -57,7 +57,7 @@ report the cases you checked by reading it. Do not add test dependencies.
 
 ```
 npm --prefix web run build
-.venv/Scripts/python.exe -m pytest -q --tb=short tests -k "web or page or bridge"
+.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest -k "web or page or bridge"
 ```
 
 ## Rules

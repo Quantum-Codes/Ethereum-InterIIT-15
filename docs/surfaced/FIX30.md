@@ -11,24 +11,24 @@
 - `src/access_layer/dag/executor.py`
 - `src/access_layer/app/session.py`
 - `web/src/state.ts`
-- `tests/test_dag.py`
-- `tests/test_front.py`
-- `tests/test_app.py`
+- `tests/pytest/test_dag.py`
+- `tests/pytest/test_front.py`
+- `tests/pytest/test_app.py`
 - `docs/surfaced/FIX30.md`
 
 ## Tests Added and Changed
-- **`tests/test_app.py` — `test_fix30_ask_before_name_search` (added):**
+- **`tests/pytest/test_app.py` — `test_fix30_ask_before_name_search` (added):**
   - Verifies scripted `"Search anyway"` asks `<Name> is one of your contacts. Search the web for the word "<word>" anyway?` with `["Search anyway", "Don't search"]` and runs `websearch` with `"max supply of USDC"` (preserving the user's casing).
   - Verifies scripted `"Don't search"` and timeout (`None`) refuse with `app.search_name_declined` and `"Nothing was searched or sent: the search would have included your contact's name."`, without calling the search backend or signing anything.
   - Verifies two searches with the same name ask ONE question, and two different names ask TWO questions.
   - Verifies bare `<name_1>` source is still refused with `arg_type` and asks no question.
   - Verifies preview runs (`preview=True`) ask too and run the search on `"Search anyway"`.
-- **`tests/test_dag.py` — `test_fix30_search_name_consent_per_node` (added):**
+- **`tests/pytest/test_dag.py` — `test_fix30_search_name_consent_per_node` (added):**
   - Verifies `search_name_consent=frozenset({"n1"})` does not allow a second unconsented `websearch` node `n2` with `<name_1>` (refused by `dag.static_checks.name_in_search_query` with `check=True`, and by `tool.websearch.name_in_query` at runtime with `check=False`).
   - Verifies bare `<name_1>` is still refused with `arg_type` even with `allow_search_name=True` or `search_name_consent=frozenset({"n1"})`.
-- **`tests/test_dag.py` — `test_fix28_no_names_in_search_plan_and_runtime` (updated):**
+- **`tests/pytest/test_dag.py` — `test_fix28_no_names_in_search_plan_and_runtime` (updated):**
   - Split the bare `<name_k>` assertion (`websearch(<name_1>, 'text')`) to expect `arg_type`, while keeping `name_in_search_query` for the unconsented embedded form (`websearch('price of <name_1> services', 'amount')`).
-- **`tests/test_front.py` — `test_planner_test_cases_1_through_8` Case 4 (updated):**
+- **`tests/pytest/test_front.py` — `test_planner_test_cases_1_through_8` Case 4 (updated):**
   - Removed the obsolete planner retry turn after `websearch("<name_2> in Wonderland", 'text')` because the planner now accepts embedded `<name_k>` in `websearch` sources on the first DAG turn.
 
 ## How the Question Reaches the Page

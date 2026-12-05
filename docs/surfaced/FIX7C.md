@@ -32,5 +32,5 @@
 - Where: `web/src/`
 - Question: Could not run `npm run build` or test in a browser with an extension wallet (shell commands are disabled in this package).
 - What I did for now: Carefully verified TypeScript types (`strict: true`, `jsx: "react-jsx"`), CSS rules (`prefers-reduced-motion: reduce`), and hard-rule compliance by inspection.
-- Options: Orchestrator runs `npm run build` and `pytest tests/test_bridge.py`, then verifies visually in a browser with a wallet extension and Anvil for both `transaction` and `typed_data` requests (including `auto_approved: true`).
+- Options: Orchestrator runs `npm run build` and `pytest tests/pytest/test_bridge.py`, then verifies visually in a browser with a wallet extension and Anvil for both `transaction` and `typed_data` requests (including `auto_approved: true`).
 - Risk if left as is: TypeScript compile error or visual layout issue would not be caught until the orchestrator runs `npm run build` and browser checks.

@@ -22,4 +22,4 @@ Details: `redteam_scratch\findings\D.md`, `E.md`, and `DE_verified.md` (its fixe
    route `not_sent` so the panel does not say "User IP address" or show a DNS row for a call that never left.
 8. **G-3**: `EgressRecorder._scrub` (egress.py ~L101-106) also runs `screening.secret_scanner.scan_and_redact`.
 
-Tests in `tests/test_fix74_transport.py`, loopback fakes only.
+Tests in `tests/pytest/test_fix74_transport.py`, loopback fakes only.

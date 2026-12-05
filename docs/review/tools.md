@@ -3,7 +3,7 @@
 Spec: `docs/specs/WP3_tools.md`, `docs/specs/COMMON.md`. Surfaced: `docs/surfaced/WP3.md`.
 Files read: `__init__.py`, `base.py`, `ask_user.py`, `math.py`, `send.py`, `swap.py`, `swap_and_send.py`,
 `approve.py`, `permit.py`, `get_bal.py`, `get_exchange_rate.py`, `check_registry.py`, `ens_resolve.py`;
-tests `tests/test_sign_tools.py`, `tests/test_read_tools.py`. Consumers checked for mismatches:
+tests `tests/pytest/test_sign_tools.py`, `tests/pytest/test_read_tools.py`. Consumers checked for mismatches:
 `dag/executor.py`, `dag/static_checks.py`, `policy/allowance.py`, `policy/caps.py`, `policy/trust.py`.
 
 I checked every piece of calldata and typed data by hand against the Solidity ABI. The selectors, head
@@ -119,7 +119,7 @@ correct. The findings below are about values and decisions, not about encoding l
 
 ### Tests miss several decided behaviours, and two tests pass for the wrong reason
 - Severity: low
-- Where: `tests/test_sign_tools.py`, `tests/test_read_tools.py`
+- Where: `tests/pytest/test_sign_tools.py`, `tests/pytest/test_read_tools.py`
 - What happens:
   - Never tested: the 10-minute default deadline (every context sets `deadline_ts`); refusal of a zero minimum (`bad_quote`); `quote_failed`; a router returning the wrong number of amounts; full word-by-word calldata for the 3-hop `swapExactTokensForTokens` path (only the recipient word is checked); `summary`/`display` for `send`, `approve` and `permit`; `permit` without an account or RPC; the clamped-slippage case where `slippage_max_bps=0`.
   - `test_send_bad_amounts` only asserts `module`, not `code`.

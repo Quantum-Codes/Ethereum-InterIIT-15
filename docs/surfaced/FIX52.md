@@ -117,4 +117,4 @@ Also fixed an underlying bug in `extractTxResult` (`web/src/state.ts`): previous
 ## Check Results
 
 - `npm --prefix web run build`: **PASS** (`tsc --noEmit && vite build`, 1445 modules transformed, built in 3.49s).
-- `.venv/Scripts/python.exe -m pytest -q --tb=short tests -k "web or page or bridge"`: **PASS** (`301 passed, 1115 deselected in 17.31s`).
+- `.venv/Scripts/python.exe -m pytest -q --tb=short tests/pytest -k "web or page or bridge"`: **PASS** (`301 passed, 1115 deselected in 17.31s`).

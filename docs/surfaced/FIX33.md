@@ -19,10 +19,10 @@
 - [types.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/types.ts), [state.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/state.ts), [bridge.ts](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/bridge.ts), [ComposerPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ComposerPanel.tsx), [ApprovalCard.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ApprovalCard.tsx), [ResultPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/ResultPanel.tsx), [WhatLeftPanel.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/components/WhatLeftPanel.tsx), [App.tsx](file:///D:/Code/0%20InterIIT%20Ethereum/code/web/src/App.tsx) — added `"Ask me before every signing action"` toggle, `msg.auto === true` gating, wallet status progression (`Waiting for wallet`, `Sent`, `Mined`, `Rejected in wallet`), and `sent without a click (under limit)` / `approved by you` labels in ResultPanel and WhatLeftPanel.
 - [README.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/README.md) — updated approval behaviour and `ask_before_every_signing` setting docs.
 - [WORKLOG.md](file:///D:/Code/0%20InterIIT%20Ethereum/code/docs/WORKLOG.md) — appended FIX33 entry.
-- [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_dag.py), [test_policy.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_policy.py) — updated 8 pre-FIX33 assertions that previously asserted old rule-1/rule-2/rule-5 restrictions.
-- [test_fix33.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/test_fix33.py) (new) — added 13 unit/integration tests for FIX33.
+- [test_dag.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_dag.py), [test_policy.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_policy.py) — updated 8 pre-FIX33 assertions that previously asserted old rule-1/rule-2/rule-5 restrictions.
+- [test_fix33.py](file:///D:/Code/0%20InterIIT%20Ethereum/code/tests/pytest/test_fix33.py) (new) — added 13 unit/integration tests for FIX33.
 
-## Tests Added (`tests/test_fix33.py`)
+## Tests Added (`tests/pytest/test_fix33.py`)
 1. `test_fix33_under_limit_send_skips_approve_callback`
 2. `test_fix33_over_limit_shows_warning_and_requires_approval`
 3. `test_fix33_doc_origin_recipient_and_rule6_branch_need_click_with_reason`

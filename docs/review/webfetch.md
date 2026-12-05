@@ -2,12 +2,12 @@
 
 Spec: `docs/specs/WP2_web.md`, `docs/specs/COMMON.md`. Surfaced: `docs/surfaced/WP2.md`.
 Files read: `webfetch/__init__.py`, `webfetch/fetch.py`, `webfetch/visible_text.py`, `webfetch/search.py`,
-`webfetch/validate.py`, `tools/websearch.py`; tests `tests/test_websearch.py`. Consumers checked for
+`webfetch/validate.py`, `tools/websearch.py`; tests `tests/pytest/test_websearch.py`. Consumers checked for
 mismatches: `dag/static_checks.py` (websearch output kinds, text isolation, source placeholders),
 `dag/executor.py` (exception handling), `tools/send.py`, `tools/swap_and_send.py`, `tools/math.py`
-(accepted kinds), `tests/test_integration.py` (real `websearch` in a DAG).
+(accepted kinds), `tests/pytest/test_integration.py` (real `websearch` in a DAG).
 
-I ran `.venv/Scripts/python.exe -m pytest -q`: 314 passed, 65 of them in `tests/test_websearch.py`
+I ran `.venv/Scripts/python.exe -m pytest -q`: 314 passed, 65 of them in `tests/pytest/test_websearch.py`
 (Python 3.13.14). I also ran a scratch script that called `visible_text`, `validate_answer`,
 `_check_host_allowed` and `_is_blocked_ip` directly. It made no HTTP requests. Every "What happens" below that
 shows an output was seen in that run.
@@ -289,7 +289,7 @@ Findings are ordered most severe first.
 
 ### Tests miss several behaviours, and some test the implementation rather than the spec
 - Severity: low
-- Where: `tests/test_websearch.py`
+- Where: `tests/pytest/test_websearch.py`
 - What happens:
   - Never tested: the two structural bypasses above; `!important`, escapes and duplicate attributes;
     `visibility:collapse`; the overflow/width, `clip-path`, `margin-top` and positive-offset rules;
@@ -315,7 +315,7 @@ Findings are ordered most severe first.
   `output:websearch`.
 - `WP2.md` #2.3 has been decided by WP3: `send.to` and `swap_and_send.to_address` accept
   `output:websearch:address`, and the sign-tool amounts accept `output:websearch:amount`.
-- `WP2.md` #9 and #10 say the tests were not run. They now pass (65 in `tests/test_websearch.py`).
+- `WP2.md` #9 and #10 say the tests were not run. They now pass (65 in `tests/pytest/test_websearch.py`).
 
 ## Checked and found sound
 - `websearch` signature: `(source, type)`, class `read`, `output_trusted=False`. `source` accepts `url` and

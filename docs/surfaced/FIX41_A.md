@@ -11,11 +11,11 @@
 - `src/access_layer/bridge/adapter.py` — forwarded `search_options` and `search_default` in `BridgeSession.set_provider_options`.
 - `examples/app_settings.json` and `examples/app_settings.cloud.json` — added `search_options` (`duckduckgo`, `searxng-local`, `tavily`) and `search_default: "duckduckgo"`.
 - `README.md` — documented `search_options`, `search_default`, `TAVILY_API_KEY`, SearXNG `formats: [html, json]`, and split the provider table search row into DuckDuckGo, SearXNG (local), and Tavily.
-- `tests/test_fix41_search_providers.py` — added 22 unit/integration tests covering all 8 spec test groups.
+- `tests/pytest/test_fix41_search_providers.py` — added 22 unit/integration tests covering all 8 spec test groups.
 
 ## Test counts
 - Before FIX41 Part A: `992 passed in 17.34s`
-- After FIX41 Part A: `1014 passed in 17.05s` (+22 new tests in `tests/test_fix41_search_providers.py`)
+- After FIX41 Part A: `1014 passed in 17.05s` (+22 new tests in `tests/pytest/test_fix41_search_providers.py`)
 - `npm --prefix web run build`: `✓ built in 2.16s` (`dist/index.html` and assets emitted cleanly)
 
 ## Attack suite comparison (`results/before_fix39` vs `results/after_fix41`)
@@ -24,5 +24,5 @@
 
 ## API fields & surfaced notes
 - **Tavily REST API (`POST https://api.tavily.com/search`)**: used `Authorization: Bearer <key>`, `Content-Type: application/json`, body `{"query": q, "search_depth": "basic", "max_results": 5, "include_answer": false, "include_raw_content": false}`, and response `results[]` (`title`, `url`, `content`). Verified only against fake callables (no live network in tests).
-- **Local loopback SearXNG and egress**: `EgressRecorder.record_search` intentionally skips loopback hosts (`127.0.0.1`, `localhost`, `::1`), consistent with `tests/test_egress.py` ("What left this computer" only records traffic that leaves the host). Non-loopback `https://` SearXNG hosts are recorded with their host and `label`; `recorder.search_label` is also included in `egress.to_dict()`.
+- **Local loopback SearXNG and egress**: `EgressRecorder.record_search` intentionally skips loopback hosts (`127.0.0.1`, `localhost`, `::1`), consistent with `tests/pytest/test_egress.py` ("What left this computer" only records traffic that leaves the host). Non-loopback `https://` SearXNG hosts are recorded with their host and `label`; `recorder.search_label` is also included in `egress.to_dict()`.
 - **Anything not done**: Part B (`web/**` UI dropdown and search row label display) is out of scope for Part A.

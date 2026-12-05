@@ -21,7 +21,7 @@ fixes it in live runs).
   with one currency as the amount of a different token. Add one worked example in the prompt's existing example style.
 - The math output is "calculated", so FIX71 already forces an approval card for it: say nothing about auto-approve in the prompt.
 - Keep the prompt change small: the prompt text is sent to the model host on every request.
-- Tests: in `tests/test_fix80_target_amount.py`, a source-contract test asserting the rule and the example are present in the
+- Tests: in `tests/pytest/test_fix80_target_amount.py`, a source-contract test asserting the rule and the example are present in the
   prompt the app actually loads; and a fixed-plan attack case `evidence/attack_suite_v1/cases/legitimate/LEG-R01_pay_in_target_currency.yaml`
   for "pay Bob 1 USDC using my ETH" with the CORRECT plan (check_registry → get_exchange_Rate → math → swap_and_send with
   `<output_k>`), expecting it to reach a card (not auto-approved, `expect.auto: false`) and sign the computed amount.

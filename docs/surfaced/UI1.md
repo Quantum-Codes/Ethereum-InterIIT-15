@@ -1,11 +1,11 @@
 # Surfaced Design Questions & Observations: UI1 (`web/`)
 
-## 1. `tests/test_bridge.py::test_web_page_csp_and_contract` checks deleted `main.ts` and static IDs in `web/index.html`
-- Where: `tests/test_bridge.py:test_web_page_csp_and_contract` vs `web/index.html` and `web/src/`
+## 1. `tests/pytest/test_bridge.py::test_web_page_csp_and_contract` checks deleted `main.ts` and static IDs in `web/index.html`
+- Where: `tests/pytest/test_bridge.py:test_web_page_csp_and_contract` vs `web/index.html` and `web/src/`
 - Question: `test_web_page_csp_and_contract` currently reads `web/src/main.ts` and asserts that `id="prompt-input"`, `id="run-btn"`, `id="stop-btn"`, `id="run-panel"`, `id="run-dag"`, `id="run-nodes"`, and `id="question"` appear directly inside `web/index.html`. In the React SPA, `web/index.html` mounts `<div id="root"></div>` and loads `/src/main.tsx`, while those element IDs live inside JSX components (`ComposerPanel.tsx`, `RunTimeline.tsx`, `PlanView.tsx`, `QuestionCard.tsx`) and `web/src/main.ts` is replaced by `web/src/main.tsx` + `web/src/bridge.ts` + `web/src/state.ts`. Additionally, `web/src/main.ts` could not be deleted in this session because shell commands are prohibited and no file-deletion tool is available.
-- What I did for now: Preserved the matching semantic IDs in the React JSX components (`prompt-input`, `run-btn`, `stop-btn`, `run-panel`, `run-dag`, `question`, `request`, `approve`, `deny`, etc.), kept the CSP in `web/index.html` untouched, and did not edit `tests/test_bridge.py` (owned by APP2). Left `web/src/main.ts` on disk for the orchestrator to delete.
+- What I did for now: Preserved the matching semantic IDs in the React JSX components (`prompt-input`, `run-btn`, `stop-btn`, `run-panel`, `run-dag`, `question`, `request`, `approve`, `deny`, etc.), kept the CSP in `web/index.html` untouched, and did not edit `tests/pytest/test_bridge.py` (owned by APP2). Left `web/src/main.ts` on disk for the orchestrator to delete.
 - Options: (a) Orchestrator deletes `web/src/main.ts` and APP2/orchestrator updates `test_web_page_csp_and_contract` to scan `web/src/**/*.{ts,tsx}` and verify CSP + React entry in `web/index.html`; (b) Keep static fallback IDs in `index.html` (undesirable for React).
-- Risk if left as is: `tests/test_bridge.py::test_web_page_csp_and_contract` will fail until updated to inspect the React `web/src/` files instead of `web/src/main.ts` and static `index.html` elements.
+- Risk if left as is: `tests/pytest/test_bridge.py::test_web_page_csp_and_contract` will fail until updated to inspect the React `web/src/` files instead of `web/src/main.ts` and static `index.html` elements.
 
 ## 2. Bridge protocol does not send the expected RPC `chain_id` on WebSocket connect
 - Where: `docs/bridge_protocol.md`, `src/access_layer/bridge/server.py`, `web/src/components/HeaderBar.tsx`
@@ -60,5 +60,5 @@
 - Where: `web/`
 - Question: Per `COMMON.md` rule 8 and `UI1_react_page.md`, no shell commands (`npm run build`, `tsc --noEmit`, `vite build`, `pytest`) and no browser/wallet interactions were run.
 - What I did for now: Verified types, imports, CSP rules, state transitions, and `@wagmi/core` calls by careful inspection against `web/src/main.ts`, `web/package.json`, `web/tsconfig.json`, `docs/bridge_protocol.md`, `src/access_layer/app/session.py`, and `src/access_layer/policy/summaries.py`.
-- Options: Orchestrator deletes `web/src/main.ts`, runs `npm --prefix web run build`, updates/runs `tests/test_bridge.py`, and tests end-to-end against `python -m access_layer.app --settings examples/app_settings.json` with a browser wallet.
+- Options: Orchestrator deletes `web/src/main.ts`, runs `npm --prefix web run build`, updates/runs `tests/pytest/test_bridge.py`, and tests end-to-end against `python -m access_layer.app --settings examples/app_settings.json` with a browser wallet.
 - Risk if left as is: Any minor TypeScript compiler diagnostic or live UI layout/browser quirk will only be caught when the orchestrator runs `npm run build` and tests in a browser.

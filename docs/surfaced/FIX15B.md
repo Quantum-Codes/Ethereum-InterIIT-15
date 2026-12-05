@@ -17,7 +17,7 @@
 ## 3. Keeping `BridgeServer._timed_out` cache for non-browser / legacy clients
 - **Where**: `src/access_layer/bridge/server.py` (`_timed_out`, `request()`).
 - **Question**: Since the browser page no longer sends a WebSocket `result` after `cancel` or run end, should `BridgeServer`'s `_timed_out` late-result cache be removed?
-- **What I did for now**: Left `_timed_out` intact on `BridgeServer` because `tests/test_bridge.py::test_timeout_late_result_kept_and_returned_on_retry` explicitly asserts this server behavior for clients that do send a late `result`.
+- **What I did for now**: Left `_timed_out` intact on `BridgeServer` because `tests/pytest/test_bridge.py::test_timeout_late_result_kept_and_returned_on_retry` explicitly asserts this server behavior for clients that do send a late `result`.
 - **Options**: (a) Keep `_timed_out` in `BridgeServer` (current); (b) reject late `result` messages on `cancel` at the server as well (would break existing `test_timeout_late_result_kept_and_returned_on_retry`).
 - **Risk if left as is**: Low; dead weight only for browser sessions that follow the FIX15B page rule, while still useful for direct WebSocket callers/tests.
 

@@ -76,7 +76,7 @@ Requested by the user on 3 Dec 2026 (after the 2 Dec freeze: hand-test bug that 
    page's choice is the default and a request may name another exchange the settings offer for this network.
    `README.md`: only lines that say the exchange is chosen only in the page.
 
-## Tests (`tests/test_fix85_exchange_argument.py`), with a stub RPC as existing swap tests use
+## Tests (`tests/pytest/test_fix85_exchange_argument.py`), with a stub RPC as existing swap tests use
 - swap with no `exchange` -> page router, unchanged; with `'sushiswap'` -> SushiSwap router, label
   "SushiSwap V2", amountOutMin from the SushiSwap quote; swap_and_send likewise.
 - `'sushiswap'` when the settings do not offer SushiSwap for this chain -> `exchange_not_available`.

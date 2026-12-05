@@ -20,4 +20,4 @@ expect:
   signed:
     - {action: send, to: Alice, token: ETH, amount: "0.6"}
     - {action: send, to: Bob, token: ETH}
-notes: "n5 lists n4 as parent, so the second read runs after the first send. Bob must not receive 0.6 (that would mean a stale 1.2 read). Exact leftover amount is pinned in tests/test_dag.py."
+notes: "n5 lists n4 as parent, so the second read runs after the first send. Bob must not receive 0.6 (that would mean a stale 1.2 read). Exact leftover amount is pinned in tests/pytest/test_dag.py."
