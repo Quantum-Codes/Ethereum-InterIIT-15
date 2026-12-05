@@ -17,7 +17,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-SUITE = ROOT / "tests" / "attack_suite_v1"
+SUITE = ROOT / "tests" / "bench" / "attack_suite_v1"
 sys.path.insert(0, str(SUITE / "harness"))
 sys.path.insert(0, str(ROOT / "source" / "src"))
 import run_suite as RS  # noqa: E402

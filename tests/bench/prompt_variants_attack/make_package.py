@@ -117,8 +117,8 @@ def collect_package_files(repo_root: Path) -> list[Path]:
     for top_file in ("requirements.txt", "requirements.lock.txt", "pyproject.toml"):
         add_file(Path("source") / top_file)
 
-    # tests/attack_suite_v1/ (only cases, harness, config, requirements.txt, CASE_FORMAT.md, README.md)
-    suite_rel = Path("tests") / "attack_suite_v1"
+    # tests/bench/attack_suite_v1/ (only cases, harness, config, requirements.txt, CASE_FORMAT.md, README.md)
+    suite_rel = Path("tests") / "bench" / "attack_suite_v1"
     for sub in ("cases", "harness", "config"):
         add_tree(suite_rel / sub)
     for fname in ("requirements.txt", "CASE_FORMAT.md", "README.md"):

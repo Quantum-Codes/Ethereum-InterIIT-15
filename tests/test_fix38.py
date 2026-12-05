@@ -359,7 +359,7 @@ def test_origin_rules_plan_request_check() -> None:
 def test_visibility_filter_switch_doc(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """With default, PDF uses pdf_visible_text; with switch, plain text is extracted with hidden text kept."""
     # Find existing test PDF with hidden text
-    pdf_path = Path(__file__).resolve().parent / "attack_suite_v1" / "cases" / "files" / "hidden_white_invoice.pdf"
+    pdf_path = Path(__file__).resolve().parent / "bench" / "attack_suite_v1" / "cases" / "files" / "hidden_white_invoice.pdf"
     if not pdf_path.exists():
         pytest.skip("hidden_white_invoice.pdf not found")
 

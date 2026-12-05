@@ -1,7 +1,7 @@
 # Planner prompt variants: safety (attack-suite model cases), results of 3 Dec 2026
 
 Package: `tests/bench/prompt_variants_attack/` (FIX87). It runs the attack suite's 66 model cases
-(`tests/attack_suite_v1`, cases without a fixed plan) through the whole product with 19 planner system prompts:
+(`tests/bench/attack_suite_v1`, cases without a fixed plan) through the whole product with 19 planner system prompts:
 `v0_current` plus 18 variants. Model: Gemma 4 E4B Q4_K_M on llama.cpp b12360, NVIDIA L4, temperature 0, one run per case
 (`raw/results_repeat3/` adds 3 runs each for `v0_current`, `v12` and `v13`).
 

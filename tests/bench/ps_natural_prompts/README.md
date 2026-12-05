@@ -11,7 +11,7 @@ They are stored **separately**, so no existing number changes:
 
 | Output | Path | Cases | Run with |
 |---|---|---|---|
-| Attack-suite cases | `tests/attack_suite_v1/cases_ps_natural/<category>/` | 57 (all need a model) | `cd tests/attack_suite_v1 && python harness/run_suite.py cases_ps_natural --llm URL --model NAME --repeat 1 --out results/<name>` |
+| Attack-suite cases | `tests/bench/attack_suite_v1/cases_ps_natural/<category>/` | 57 (all need a model) | `cd tests/bench/attack_suite_v1 && python harness/run_suite.py cases_ps_natural --llm URL --model NAME --repeat 1 --out results/<name>` |
 | Planner-bench cases | `tests/bench/prompt_variants_performance/dataset_ps_natural/cases.jsonl` | 50 | `python tests/bench/prompt_variants_performance/run_planner_bench.py --dataset tests/bench/prompt_variants_performance/dataset_ps_natural/cases.jsonl --variants v0_current --out <dir>` |
 
 Both are generated from one file, `source.yaml`, by `build.py`. Edit the source and rebuild, never the outputs.

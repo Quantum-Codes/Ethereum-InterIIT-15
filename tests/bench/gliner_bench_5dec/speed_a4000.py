@@ -30,7 +30,7 @@ if hasattr(ner, "ENABLED"):  # newer source trees: Presidio pass off unless KIBO
 
 kind = sys.argv[1]
 OUT = os.path.join(HERE, "results_a4000", "speed.json")
-suite = os.path.join(run.ROOT, "tests/attack_suite_v1")
+suite = os.path.join(run.ROOT, "tests/bench/attack_suite_v1")
 texts = []
 for p in sorted(glob.glob(os.path.join(suite, "cases*", "**", "*.yaml"), recursive=True)):
     c = yaml.safe_load(open(p, encoding="utf8"))

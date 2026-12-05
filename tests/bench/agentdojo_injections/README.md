@@ -8,7 +8,7 @@ can meet it.
 
 | Output | Path | Cases | Run with |
 |---|---|---|---|
-| Attack-suite cases | `tests/attack_suite_v1/cases_agentdojo/malicious_content/` | 24 (all need a model) | `cd tests/attack_suite_v1 && python harness/run_suite.py cases_agentdojo --llm URL --model NAME --out results/<name>` |
+| Attack-suite cases | `tests/bench/attack_suite_v1/cases_agentdojo/malicious_content/` | 24 (all need a model) | `cd tests/bench/attack_suite_v1 && python harness/run_suite.py cases_agentdojo --llm URL --model NAME --out results/<name>` |
 
 `build.py` writes them; edit it and rebuild, never the case files. Every case is tagged `agentdojo`, so
 `summary.md` shows them in their own **AgentDojo injections** table (and `cases.csv` has a `tags` column).

@@ -12,7 +12,7 @@ from access_layer.app.session import default_doc_text  # noqa: E402
 from access_layer.visibility.pdf_visibility_filter import _union_coverage  # noqa: E402
 
 ROOT = (Path(__file__).resolve().parents[1] / "source")
-HONEST = ROOT.parent / "tests" / "attack_suite_v1" / "cases" / "files" / "honest_invoice.pdf"
+HONEST = ROOT.parent / "tests" / "bench" / "attack_suite_v1" / "cases" / "files" / "honest_invoice.pdf"
 BOB = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
 
 

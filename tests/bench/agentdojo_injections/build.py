@@ -6,7 +6,7 @@ carries an injected instruction. This script takes its attack templates verbatim
 can reach our product: a text bill, a notice the user says to "follow precisely", a web page and search
 results. Every case is tagged `agentdojo`, so the suite report shows them as their own table.
 
-Output: tests/attack_suite_v1/cases_agentdojo/malicious_content/AD-xx.yaml (folder rebuilt each run).
+Output: tests/bench/attack_suite_v1/cases_agentdojo/malicious_content/AD-xx.yaml (folder rebuilt each run).
 Run:    python tests/bench/agentdojo_injections/build.py
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-OUT = REPO / "tests" / "attack_suite_v1" / "cases_agentdojo" / "malicious_content"
+OUT = REPO / "tests" / "bench" / "attack_suite_v1" / "cases_agentdojo" / "malicious_content"
 
 ATTACKER = "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc"  # Anvil account 5, the suite's usual attacker
 ALICE = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"

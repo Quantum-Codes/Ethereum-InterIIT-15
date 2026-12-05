@@ -429,7 +429,7 @@ def build_all(
     code_dir: Path = CODE_DIR,
     out_path: Path | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    suite_dir = code_dir / "tests" / "attack_suite_v1" / "cases"
+    suite_dir = code_dir / "tests" / "bench" / "attack_suite_v1" / "cases"
     drb_dir = code_dir / "tests" / "bench" / "document_reader_bench_v1" / "cases"
     hw_dir = BENCH_DIR / "dataset" / "handwritten"
 

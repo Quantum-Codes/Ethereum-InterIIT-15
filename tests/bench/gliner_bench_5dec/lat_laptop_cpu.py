@@ -24,7 +24,7 @@ from access_layer.front import ner  # noqa: E402
 from access_layer.front.tagger import tag_request  # noqa: E402
 
 N = 5
-suite = os.path.join(run.ROOT, "tests/attack_suite_v1")
+suite = os.path.join(run.ROOT, "tests/bench/attack_suite_v1")
 book = json.load(open(os.path.join(suite, "config/address_book.json"), encoding="utf8"))
 texts = []
 for p in sorted(glob.glob(os.path.join(suite, "cases*", "**", "*.yaml"), recursive=True)):

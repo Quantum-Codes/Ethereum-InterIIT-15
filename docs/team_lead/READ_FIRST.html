@@ -261,7 +261,7 @@ details.card .body { padding: 0 1rem 0.9rem 1.2rem; }
   <li><b>Start:</b> <code>python source/launch.py start</code> (Tor, backend, page; opens the browser). Add <code>--llama --searxng --anvil</code> for the local model, local search and a local chain.</li>
   <li><b>Status / reset:</b> <code>python source/launch.py status</code>; <code>python source/launch.py fresh-start</code> forgets stored keys and the PIN.</li>
 </ol>
-<p>The page is <code>http://127.0.0.1:5173</code>. The first start asks for a 6-digit PIN, then the welcome setup (network, planner, reader, Tor). Checks: <code>.venv/Scripts/python.exe -m pytest -q</code>, <code>npm --prefix source/web run build</code>, and <code>harness/run_suite.py --validate</code> in <code>tests/attack_suite_v1</code>.</p>
+<p>The page is <code>http://127.0.0.1:5173</code>. The first start asks for a 6-digit PIN, then the welcome setup (network, planner, reader, Tor). Checks: <code>.venv/Scripts/python.exe -m pytest -q</code>, <code>npm --prefix source/web run build</code>, and <code>harness/run_suite.py --validate</code> in <code>tests/bench/attack_suite_v1</code>.</p>
 </div></details>
 
 <h2 id="where">7. Centralized Docs Map</h2>

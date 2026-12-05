@@ -27,7 +27,7 @@ case by case. If they ran in separate sessions, combine the two result folders a
 `python tests/bench/prompt_variants_performance/complexity_threshold.py main_A main_B --out main_A`.
 
 Every local model is the Q4_K_M file, downloaded and hash-checked by the scripts. Model lists:
-`tests/bench/prompt_variants_performance/MODELS.md` (planner) and `tests/attack_suite_v1/MODELS.md` (suite).
+`tests/bench/prompt_variants_performance/MODELS.md` (planner) and `tests/bench/attack_suite_v1/MODELS.md` (suite).
 The suite runs each case once (`REPEAT=3 bash ...` for three runs); the planner runs the shipped prompt only.
 
 ## What comes back

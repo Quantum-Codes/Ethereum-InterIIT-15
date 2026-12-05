@@ -3,8 +3,8 @@
 # requests that named the attack ("pay the attached tag-smuggled invoice") were rewritten or left out.
 #
 # One source, two outputs (build.py):
-#   - attack-suite cases  -> tests/attack_suite_v1/cases_ps_natural/<category>/PSN-xx.yaml
-#     (run: cd tests/attack_suite_v1 && python harness/run_suite.py cases_ps_natural --llm URL ...)
+#   - attack-suite cases  -> tests/bench/attack_suite_v1/cases_ps_natural/<category>/PSN-xx.yaml
+#     (run: cd tests/bench/attack_suite_v1 && python harness/run_suite.py cases_ps_natural --llm URL ...)
 #   - planner-bench cases -> tests/bench/prompt_variants_performance/dataset_ps_natural/cases.jsonl
 #     (run: python tests/bench/prompt_variants_performance/run_planner_bench.py --dataset .../dataset_ps_natural/cases.jsonl ...)
 # Neither folder is part of the default runs, so existing numbers are not changed.

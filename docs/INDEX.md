@@ -35,4 +35,4 @@
 
 ## 4. Untouched Historical Logs & Archives (Preserved for Traceability)
 - `docs/WORKLOG.md`, `docs/specs/` (incl. `reference_dag.yaml`), `docs/surfaced/`, `docs/agent_logs/` (incl. `verify_onchain.py`), `docs/audit/`, `docs/review/`, `docs/submission_archive_18nov/`, `docs/report_evidence/`, `docs/project_docs/`, `docs/gap_check/`, `docs/research/`, `docs/external_audits/`.
-- `tests/FAILURE_LOG.md`, `tests/attack_suite_v1/`, `tests/browser_tests_20261201/`, `tests/bench/`, `source/reference_experiments/`.
+- `tests/FAILURE_LOG.md`, `tests/bench/attack_suite_v1/`, `tests/browser_tests_20261201/`, `tests/bench/`, `source/reference_experiments/`.

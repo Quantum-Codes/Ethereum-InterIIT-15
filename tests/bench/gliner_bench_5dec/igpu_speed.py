@@ -25,7 +25,7 @@ import glob  # noqa: E402
 
 import yaml  # noqa: E402
 
-suite = os.path.join(run.ROOT, "tests/attack_suite_v1")
+suite = os.path.join(run.ROOT, "tests/bench/attack_suite_v1")
 for p in sorted(glob.glob(os.path.join(suite, "cases*", "**", "*.yaml"), recursive=True)):
     c = yaml.safe_load(open(p, encoding="utf8"))
     if isinstance(c, dict) and isinstance(c.get("request"), str) and len(c["request"]) < 600:

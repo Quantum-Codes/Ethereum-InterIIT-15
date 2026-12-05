@@ -57,7 +57,7 @@ mainnet), wallet-side token list (`web/src/components/WalletOverlay.tsx`), EIP-1
 5. **Universal Router address is the old deployment.** `UNISWAP_UNIVERSAL_ROUTER` (`tools/base.py:47`) is the
    v1.2 router; it has code on mainnet, and Kibo only approves it as a spender, but Uniswap's current router is
    a different address. Check before approving it with real tokens.
-6. **Untested on real funds.** The attack suite (`tests/attack_suite_v1`) and planner bench (`tests/bench`) ran on
+6. **Untested on real funds.** The attack suite (`tests/bench/attack_suite_v1`) and planner bench (`tests/bench`) ran on
    Anvil and Sepolia only. No mainnet transaction has been signed end to end (wallet receipt, Helios receipt
    check, Etherscan link) with this build.
 7. **Tor reachability not checked.** PublicNode mainnet was checked without Tor; whether it blocks Tor exits

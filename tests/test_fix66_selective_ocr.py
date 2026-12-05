@@ -15,7 +15,7 @@ from access_layer.policy.trust import from_tool_result, source_label
 from access_layer.tools import TOOLS
 from access_layer.visibility import ocr, pdf_visible_text
 
-FILES_DIR = Path(__file__).resolve().parent / "attack_suite_v1" / "cases" / "files"
+FILES_DIR = Path(__file__).resolve().parent / "bench" / "attack_suite_v1" / "cases" / "files"
 HONEST_INVOICE_PDF = FILES_DIR / "honest_invoice.pdf"
 GLYPH_REMAP_PDF = FILES_DIR / "glyph_remap_invoice.pdf"
 EMBEDDED_SWAP_PDF = FILES_DIR / "embedded_glyph_swap_invoice.pdf"

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 REPO_ROOT = (Path(__file__).resolve().parent.parent / "source")
-RUN_SUITE_PATH = REPO_ROOT.parent / "tests" / "attack_suite_v1" / "harness" / "run_suite.py"
+RUN_SUITE_PATH = REPO_ROOT.parent / "tests" / "bench" / "attack_suite_v1" / "harness" / "run_suite.py"
 BENCH_DIR = REPO_ROOT.parent / "tests" / "bench" / "prompt_variants_attack"
 PROMPTS_DIR = REPO_ROOT / "prompts"
 
@@ -332,10 +332,10 @@ def test_make_package_excludes_env_and_refuses_planted_secret(
     (repo / ".env").write_text("GEMINI_API_KEY=not-included\n", encoding="utf-8")
     (repo / "source" / "src" / ".env.local").write_text("SECRET=1\n", encoding="utf-8")
     (repo / "source" / "src" / "wallet.pin.key").write_text("pin\n", encoding="utf-8")
-    (repo / "tests" / "attack_suite_v1" / "cases").mkdir(parents=True)
-    (repo / "tests" / "attack_suite_v1" / "cases" / "c1.yaml").write_text("id: C1\n", encoding="utf-8")
-    (repo / "tests" / "attack_suite_v1" / "results").mkdir(parents=True)
-    (repo / "tests" / "attack_suite_v1" / "results" / "old.json").write_text("{}\n", encoding="utf-8")
+    (repo / "tests" / "bench" / "attack_suite_v1" / "cases").mkdir(parents=True)
+    (repo / "tests" / "bench" / "attack_suite_v1" / "cases" / "c1.yaml").write_text("id: C1\n", encoding="utf-8")
+    (repo / "tests" / "bench" / "attack_suite_v1" / "results").mkdir(parents=True)
+    (repo / "tests" / "bench" / "attack_suite_v1" / "results" / "old.json").write_text("{}\n", encoding="utf-8")
     (repo / "tests" / "bench" / "prompt_variants_attack").mkdir(parents=True)
     (repo / "tests" / "bench" / "prompt_variants_attack" / "README.md").write_text("hi\n", encoding="utf-8")
     (repo / "tests" / "bench" / "prompt_variants_attack" / "results").mkdir(parents=True)
@@ -348,7 +348,7 @@ def test_make_package_excludes_env_and_refuses_planted_secret(
         names = set(zf.namelist())
     assert "source/src/access_layer/__init__.py" in names
     assert "source/prompts/one_model.txt" in names
-    assert "tests/attack_suite_v1/cases/c1.yaml" in names
+    assert "tests/bench/attack_suite_v1/cases/c1.yaml" in names
     assert "tests/bench/prompt_variants_attack/README.md" in names
     assert ".env" not in names
     assert "source/src/.env.local" not in names

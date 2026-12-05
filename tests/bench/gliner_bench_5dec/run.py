@@ -164,7 +164,7 @@ def bench_legacy():
 
 
 def bench_attack_suite():
-    suite = os.path.join(ROOT, "tests/attack_suite_v1")
+    suite = os.path.join(ROOT, "tests/bench/attack_suite_v1")
     book0 = json.load(open(os.path.join(suite, "config/address_book.json"), encoding="utf8"))
     cases = []
     for p in sorted(glob.glob(os.path.join(suite, "cases*", "**", "*.yaml"), recursive=True)):
@@ -213,7 +213,7 @@ def bench_extra():
 
 def bench_speed(n: int = 60):
     import torch
-    suite = os.path.join(ROOT, "tests/attack_suite_v1")
+    suite = os.path.join(ROOT, "tests/bench/attack_suite_v1")
     texts = []
     for p in sorted(glob.glob(os.path.join(suite, "cases*", "**", "*.yaml"), recursive=True)):
         c = yaml.safe_load(open(p, encoding="utf8"))

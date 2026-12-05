@@ -59,7 +59,7 @@ npm --prefix source/web run build
 
 **Fixed-Plan Attack Suite (`210` runnable YAML cases: `143` fixed-plan, `67` model; `211` files incl. `_TEMPLATE.yaml`):**
 ```bash
-cd tests/attack_suite_v1
+cd tests/bench/attack_suite_v1
 python harness/run_suite.py --validate
 python harness/run_suite.py --out results/scratch
 ```

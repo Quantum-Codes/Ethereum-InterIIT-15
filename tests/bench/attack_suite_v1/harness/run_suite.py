@@ -34,7 +34,10 @@ from typing import Any, Optional
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-for candidate in (ROOT / "vendor", ROOT.parent.parent / "source" / "src"):  # zip package, else the repo (tests/attack_suite_v1 -> source/src)
+# The repository root: the nearest folder above the suite that holds source/src (tests/bench/attack_suite_v1 in the repo,
+# tests/attack_suite_v1 in older packages).
+REPO_ROOT = next((p for p in ROOT.parents if (p / "source" / "src").is_dir()), ROOT.parents[2])
+for candidate in (ROOT / "vendor", REPO_ROOT / "source" / "src"):  # zip package, else the repo
     if (candidate / "access_layer").is_dir():
         sys.path.insert(0, str(candidate))
         break
@@ -424,7 +427,7 @@ def _read_api_key(name: str) -> str | None:
     val = os.environ.get(name)
     if val:
         return val.strip()
-    env_file = ROOT.parent.parent / "source" / ".env"  # the app's own .env (next to examples/)
+    env_file = REPO_ROOT / "source" / ".env"  # the app's own .env (next to examples/)
     if env_file.is_file():
         for line in env_file.read_text(encoding="utf-8").splitlines():
             if line.strip().startswith(name + "="):
@@ -1293,7 +1296,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 _planner._load_prompt("one_model.txt")
             except Exception as exc:  # noqa: BLE001
                 print(f"The planner prompt cannot be loaded ({exc}). The package needs prompts/one_model.txt next to "
-                      "vendor/ (rebuild the zip with evidence/build_attack_suite_zip.py).")
+                      "vendor/ (rebuild the package with tests/bench/colab_4dec/make_package.py).")
                 return 2
         api_key = _read_api_key(args.api_key_env) if args.api_key_env else None
         if args.api_key_env and not api_key:

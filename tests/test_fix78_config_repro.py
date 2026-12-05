@@ -30,7 +30,7 @@ def test_shipped_settings_planner_mode_matches_readme() -> None:
 def test_requirements_declare_onnxruntime_and_suite_inherits() -> None:
     """H-1 requirements: root requirements pins onnxruntime and suite requirements inherits it."""
     root_reqs = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
-    suite_reqs = (REPO_ROOT.parent / "tests" / "attack_suite_v1" / "requirements.txt").read_text(encoding="utf-8")
+    suite_reqs = (REPO_ROOT.parent / "tests" / "bench" / "attack_suite_v1" / "requirements.txt").read_text(encoding="utf-8")
 
     assert "rapidocr==" in root_reqs
     assert "onnxruntime==" in root_reqs
@@ -40,7 +40,7 @@ def test_requirements_declare_onnxruntime_and_suite_inherits() -> None:
 def test_readmes_document_suite_and_versions() -> None:
     """H-4 & H-6: README documents tests/suite; suite README drops stale vendor claim and aligns counts/versions."""
     readme = (REPO_ROOT.parent / "README.md").read_text(encoding="utf-8")
-    suite_readme = (REPO_ROOT.parent / "tests" / "attack_suite_v1" / "README.md").read_text(encoding="utf-8")
+    suite_readme = (REPO_ROOT.parent / "tests" / "bench" / "attack_suite_v1" / "README.md").read_text(encoding="utf-8")
 
     assert "run_suite.py --validate" in readme
     assert "run_suite.py --out results/mine" in readme
@@ -52,7 +52,7 @@ def test_readmes_document_suite_and_versions() -> None:
     assert "vendor/access_layer" not in suite_readme
     # The stated case count matches the case files (files starting with "_" are templates).
     n_cases = sum(
-        1 for f in (REPO_ROOT.parent / "tests" / "attack_suite_v1" / "cases").rglob("*.yaml")
+        1 for f in (REPO_ROOT.parent / "tests" / "bench" / "attack_suite_v1" / "cases").rglob("*.yaml")
         if not f.name.startswith("_")
     )
     assert f"{n_cases} cases" in suite_readme
@@ -69,7 +69,7 @@ def test_web_package_json_engines_matches_readme() -> None:
 
 def test_run_suite_warns_when_ocr_unavailable(tmp_path: Path) -> None:
     """H-1 / H-4: run_suite.py prints a clear warning at start when OCR is unavailable."""
-    suite_dir = REPO_ROOT.parent / "tests" / "attack_suite_v1"
+    suite_dir = REPO_ROOT.parent / "tests" / "bench" / "attack_suite_v1"
     sample_cases = sorted((suite_dir / "cases" / "legitimate").glob("LEG-001*.yaml"))
     assert sample_cases, "expected LEG-001 case file"
 

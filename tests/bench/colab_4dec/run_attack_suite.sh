@@ -6,7 +6,7 @@
 #   bash tests/bench/colab_4dec/run_attack_suite.sh gemma-4-e4b                       # baseline
 #   bash tests/bench/colab_4dec/run_attack_suite.sh gemma-4-e4b no_visibility_filter
 #   bash tests/bench/colab_4dec/run_attack_suite.sh gemini-3.8-flash
-# Models: tests/attack_suite_v1/MODELS.md (list in suite_models.json; every local model Q4_K_M).
+# Models: tests/bench/attack_suite_v1/MODELS.md (list in suite_models.json; every local model Q4_K_M).
 # Cloud models need GEMINI_API_KEY: Colab Secrets, or upload colab_gemini_key.env to /content.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -48,7 +48,7 @@ else
   LLM="http://127.0.0.1:${LLAMA_PORT:-8081}/v1"
 fi
 
-cd "$ROOT/tests/attack_suite_v1"
+cd "$ROOT/tests/bench/attack_suite_v1"
 python harness/run_suite.py cases cases_ps_natural cases_agentdojo --variant "$VARIANT" --repeat "$REPEAT" \
   --llm "$LLM" --model "$MODEL" --timeout 300 "${EXTRA[@]}" --out "$OUT" 2>&1 | tee "$OUT/run.log"
 if [[ -n "$SERVER_PID" ]]; then kill "$SERVER_PID" 2>/dev/null || true; fi

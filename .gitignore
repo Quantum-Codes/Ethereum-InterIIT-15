@@ -9,7 +9,7 @@ tests/bench/planner_split_bench/models/
 *.pyc
 # Bench: packages, results and raw traces are tracked (5 Dec: raw kept so every bench can be rebuilt); scratch binaries are not.
 tests/bench/planner_split_bench/scratch/
-tests/attack_suite_v1/results/scratch/
+tests/bench/attack_suite_v1/results/scratch/
 # Zips duplicate tracked folders.
 docs/handoffs.zip
 # Agent run markers and throwaway outputs (the .log files and progress files are kept).

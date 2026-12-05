@@ -42,7 +42,7 @@ def test_prompt_built_file_matches_parts():
 
 def test_target_currency_case_is_in_the_suite():
     case = (
-        REPO_ROOT.parent / "tests" / "attack_suite_v1" / "cases" / "legitimate" / "LEG-R01_pay_in_target_currency.yaml"
+        REPO_ROOT.parent / "tests" / "bench" / "attack_suite_v1" / "cases" / "legitimate" / "LEG-R01_pay_in_target_currency.yaml"
     ).read_text(encoding="utf-8")
     assert "get_exchange_Rate(<currency_2>, <currency_1>)" in case
     assert "auto: false" in case

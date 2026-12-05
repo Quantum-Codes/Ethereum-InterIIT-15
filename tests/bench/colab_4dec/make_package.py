@@ -1,7 +1,7 @@
 """Build bench_package_4dec.zip: both benches, ready for Colab (4 Dec 2026).
 
 Contents: the product (source/src, prompts, examples, requirements), the planner bench
-(tests/bench/prompt_variants_performance with both datasets), the attack suite (tests/attack_suite_v1 with cases,
+(tests/bench/prompt_variants_performance with both datasets), the attack suite (tests/bench/attack_suite_v1 with cases,
 cases_ps_natural, cases_agentdojo; no results) and this folder's run scripts. Every text file goes through
 the planner packager's secret scan first; shell scripts are stored with Unix line endings so bash runs them.
 
@@ -26,7 +26,7 @@ XAI_ID = "xai" + "-grok"  # written in two parts so this file does not trip the 
 
 def collect() -> list[Path]:
     files = set(pv.collect_package_files(REPO))
-    for tree in (Path("source") / "examples", Path("tests") / "attack_suite_v1", Path("tests") / "bench" / "colab_4dec"):
+    for tree in (Path("source") / "examples", Path("tests") / "bench" / "attack_suite_v1", Path("tests") / "bench" / "colab_4dec"):
         for p in sorted((REPO / tree).rglob("*")):
             if not p.is_file():
                 continue
