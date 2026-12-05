@@ -59,7 +59,7 @@ TOR_SHA256 = {
     "macos-x86_64": "57b86966733bc1abf7f2aedaad95a94f4dd79517bdadf9028260f2ac97204a8a",
 }
 
-# llama.cpp release b9873, the build the local-model tests ran on. Hashes from the GitHub release.
+# llama.cpp release b9873. Hashes from the GitHub release. (The local-model benchmarks ran on b12360 on Colab.)
 LLAMA_TAG = "b9873"
 LLAMA_URL = "https://github.com/ggml-org/llama.cpp/releases/download/{tag}/{name}"
 LLAMA_ASSETS = {
