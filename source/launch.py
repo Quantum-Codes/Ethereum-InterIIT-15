@@ -256,8 +256,15 @@ def extract(archive: Path, target: Path) -> Path:
 
 
 def find_program(folder: Path, name: str) -> Optional[Path]:
+    """The program `name` inside an unpacked bundle.
+
+    Bundles can hold more than one file with the program's name: the Tor Expert Bundle has the real
+    program in tor/tor and its debug symbols in debug/tor, which cannot be run ("Exec format error").
+    So files under a debug folder are skipped, runnable files come before the rest, then the shallowest."""
     exe = name + (".exe" if IS_WINDOWS else "")
-    hits = sorted((p for p in folder.rglob(exe) if p.is_file()), key=lambda p: len(p.parts))
+    hits = [p for p in folder.rglob(exe)
+            if p.is_file() and not any(part.lower() in ("debug", ".debug") for part in p.relative_to(folder).parts[:-1])]
+    hits.sort(key=lambda p: (not (IS_WINDOWS or os.access(p, os.X_OK)), len(p.parts), str(p)))
     return hits[0] if hits else None
 
 

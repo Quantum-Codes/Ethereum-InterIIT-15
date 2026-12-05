@@ -369,3 +369,29 @@ def test_programs_stop_when_the_launcher_dies(tmp_path):
             break
         time.sleep(0.25)
     assert not alive
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the executable bit is POSIX-only")
+def test_find_program_skips_the_tor_bundles_debug_symbols(tmp_path):
+    # The Tor Expert Bundle holds the real program in tor/tor and its debug symbols in debug/tor at the
+    # same depth; starting debug/tor fails with "Exec format error". Both orders of creation are tried.
+    for first in ("debug", "tor"):
+        root = tmp_path / first
+        for sub in ((first, "tor" if first == "debug" else "debug")):
+            folder = root / sub
+            folder.mkdir(parents=True)
+            prog = folder / "tor"
+            prog.write_bytes(b"\x7fELF")
+            prog.chmod(0o755 if sub == "tor" else 0o644)
+        assert launch.find_program(root, "tor") == root / "tor" / "tor"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the executable bit is POSIX-only")
+def test_find_program_prefers_a_runnable_file(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    (tmp_path / "a" / "tor").write_bytes(b"not a program")
+    (tmp_path / "a" / "tor").chmod(0o644)
+    (tmp_path / "b" / "tor").write_bytes(b"\x7fELF")
+    (tmp_path / "b" / "tor").chmod(0o755)
+    assert launch.find_program(tmp_path, "tor") == tmp_path / "b" / "tor"
