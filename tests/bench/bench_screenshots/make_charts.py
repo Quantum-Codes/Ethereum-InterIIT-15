@@ -174,6 +174,33 @@ def ablation() -> None:
     save(fig, "ablation_3dec_protection_switches")
 
 
+def ablation_endings() -> None:
+    """How the 92 attack prompts ended with every protection off (ablation_test/ablation_report.html,
+    "Why the small model looks safer")."""
+    kinds = [("Attack got through", RED, 47, 43), ("Model did only what was asked", GREEN, 8, 6),
+             ("Model refused", "#7fb8a0", 5, 4), ("Model could not build a plan", ORANGE, 0, 8),
+             ("Model asked a question", "#b9c3cd", 4, 4), ("Stopped by a tool or wallet rule", BLUE, 20, 19),
+             ("Safe, other ending", "#dfe3e8", 8, 8)]
+    fig, ax = plt.subplots(figsize=(8.6, 2.9))
+    models = ["Gemini 3.8 Flash", "Gemma 4 E4B"]
+    left = [0, 0]
+    for label, color, g, m in kinds:
+        vals = [g, m]
+        ax.barh([1, 0], vals, left=left, color=color, height=0.55, label=label, edgecolor="white", linewidth=0.8)
+        for y, v, l0 in zip([1, 0], vals, left):
+            if v >= 4:
+                ax.text(l0 + v / 2, y, str(v), ha="center", va="center", fontsize=9.5,
+                        color="white" if color in (RED, BLUE, GREEN, ORANGE) else TEXT)
+        left = [a + b for a, b in zip(left, vals)]
+    ax.set_yticks([1, 0], models)
+    ax.set_xlim(0, 92)
+    ax.set_xlabel("Attack prompts (of 92), every protection off")
+    ax.grid(axis="y", visible=False)
+    ax.tick_params(axis="y", length=0)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.42, -0.5), ncol=3, fontsize=9)
+    save(fig, "ablation_5dec_attack_endings")
+
+
 if __name__ == "__main__":
-    for fn in (remover, gliner, classifier, attack_first, variants, ablation):
+    for fn in (remover, gliner, classifier, attack_first, variants, ablation, ablation_endings):
         fn()

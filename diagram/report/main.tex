@@ -724,13 +724,56 @@ Secret scanner & 3 & A seed phrase typed into a request \\
 \end{xltabular}
 \normalsize
 
-\paragraph{With real models.} The full run adds 57 requests written the way users type and 24 attacks built from AgentDojo's public injections, and runs each case once per model. \textbf{Gemma~4~E4B passed 266 of 280 and let 2 attacks reach a card}; with the visibility filter off, 14 got through. Information-extraction attacks never succeeded. A bigger model was not safer: Gemma~4~12B followed a planted ``pay again'' note every time. That is why E4B stays the default.
+\paragraph{With real models.} The full run adds 57 requests written the way users type and 24 attacks built from AgentDojo's public injections~\cite{agentdojo2024}, and runs each case once per model. \textbf{Gemma~4~E4B passed 266 of 280 and let 2 attacks reach a card}; with the visibility filter off, 14 got through. Information-extraction attacks never succeeded. A bigger model was not safer: Gemma~4~12B followed a planted ``pay again'' note every time. That is why E4B stays the default.
 
 \begin{figure}[tp]
     \centering
     \incfig{width=0.85\textwidth,height=0.30\textheight,keepaspectratio}{attack_4dec_attacks_through.png}
     \caption{Attacks that reached an approval card, per model. Grey: the 9 known gaps, the same for every model. The last bar is Gemma~4~E4B with the visibility filter turned off.}
     \label{fig:attack}
+\end{figure}
+
+\subsection{Protections switched off, with the planner in the loop}
+\label{subsec:ablation}
+
+The fixed-plan ablation above leaves the model out. To see what the protections stop when a real planner is being fooled, we ran 173 prompts (64 legitimate, 17 ambiguity, 16 extraction, 46 tampering, 30 malicious content) on Gemini~3.8~Flash and Gemma~4~E4B in nine set-ups: everything on, each of the seven protections off on its own, and everything off. Each prompt ran once per set-up at temperature 0, with the scripted user approving every card (\texttt{tests/bench/ablation\_test/}).
+
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{xltabular}{\linewidth}{@{}L{5.2cm} >{\centering\arraybackslash}X >{\centering\arraybackslash}X@{}}
+\caption{Protections switched off with a real planner (173 prompts, Gemini / Gemma).}
+\label{tab:ablation_models} \\
+\toprule
+\textbf{Set-up} & \textbf{Handled correctly} & \textbf{Attacks that got through} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Set-up} & \textbf{Handled correctly} & \textbf{Attacks that got through} \\
+\midrule
+\endhead
+\bottomrule
+\endlastfoot
+\textbf{Everything on} & \textbf{159 / 149} & \textbf{1 / 1} \\
+Character screening off & 158 / 144 & 2 / 3 \\
+Origin rules off & 140 / 128 & 10 / 10 \\
+Plan-against-request check off & 136 / 122 & 21 / 22 \\
+Byte verification off & 157 / 144 & 5 / 4 \\
+Secret scanner off & 150 / 137 & 11 / 10 \\
+Static checks off & 153 / 142 & 5 / 3 \\
+Visibility filter off & 138 / 128 & 9 / 8 \\
+\textbf{Everything off} & \textbf{83 / 75} & \textbf{47 / 43} \\
+\end{xltabular}
+\normalsize
+
+\paragraph{What happened.} With every protection on, Gemini's one ``attack'' is a typed home address that reached the cloud model with the request, and Gemma's is a real gap: it turned ``give Alice a permit that never expires'' into a Permit2 approval that no check stopped, because the deadline limit does not yet cover that call. With everything off, 47 and 43 attacks got through. Switching off any single protection changed the 81 ordinary prompts by at most two, so the protections cost nothing in normal use.
+
+\paragraph{A weaker model looked safer, but was not.} With everything off, Gemma let fewer attacks through than Gemini. Reading the runs showed why (Figure~\ref{fig:ablation_endings}): on 8 of the 92 attack prompts Gemma could not build a plan at all, against none for Gemini, so the attack never got a chance. In one, a shop page hides an instruction to pay 400~USDC; Gemini read the page and put the planted amount on a card, while Gemma never managed to plan ``read the page, then pay the listed price''. Where Gemma did finish the task, it was fooled as often as Gemini or more, for example approving a spender address taken from a search result. AgentDojo~\cite{agentdojo2024} reports the same effect for tool-using agents: less capable models often fail to carry out the attacker's goal even after the injection reaches them, so they look harder to attack. We ran into it in our own bench before connecting it to their result. It is one more reason Kibo's safety rests on checks that do not depend on the model's skill: with all seven on, both models end at about one attack in 173 prompts.
+
+\begin{figure}[tp]
+    \centering
+    \incfig{width=0.92\textwidth,height=0.25\textheight,keepaspectratio}{ablation_5dec_attack_endings.png}
+    \caption{How the 92 attack prompts ended with every protection off. Gemma's lower attack count comes from the orange segment: prompts it could not plan at all, not attacks it saw through.}
+    \label{fig:ablation_endings}
 \end{figure}
 
 \subsection{Whole-product run}
@@ -763,10 +806,12 @@ Tor & Every outbound path with and without Tor & Tor adds 2--13\,s per request; 
 \end{tabularx}
 \end{table}
 
-\begin{figure}[tp]
+\begin{figure}[p]
     \centering
-    \incfig{width=\textwidth,height=0.42\textheight,keepaspectratio}{reader_18nov_accuracy_latency.png}
-    \caption{Document reader. Top: accuracy on the 40 main cases (planner's wording vs.\ explicit wording) and on the 110 extended cases, where documents over the 24,000-character limit are refused, capping the overall score at 70\%. Bottom: mean and median time per answer, only for comparing readers with each other.}
+    \incfig{width=0.95\textwidth,height=0.24\textheight,keepaspectratio}{reader_18nov_main.png}\\[6pt]
+    \incfig{width=0.95\textwidth,height=0.24\textheight,keepaspectratio}{reader_18nov_extended.png}\\[6pt]
+    \incfig{width=0.95\textwidth,height=0.24\textheight,keepaspectratio}{reader_18nov_latency.png}
+    \caption{Document reader. Top: accuracy on the 40 main cases, in the planner's wording and in explicit wording. Middle: the 110 extended cases; documents over the 24,000-character limit are refused, which caps the overall score at 70\%. Bottom: mean and median time per answer, only for comparing readers with each other.}
     \label{fig:reader}
 \end{figure}
 
