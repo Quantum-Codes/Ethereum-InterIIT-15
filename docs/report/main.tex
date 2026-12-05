@@ -233,12 +233,12 @@ Kibo addresses the first with Tor by default and a separate circuit per host and
 
 Figure~\ref{fig:pipeline_arch} shows the parts and the trust boundaries between them. Untrusted things (documents, web pages, and every model) are on one side. Your wallet is on the other. Deterministic Python code is the only path between them.
 
-\begin{sidewaysfigure}[p]
+\begin{figure}[tp]
     \centering
-    \incfig{width=\textheight,height=0.92\textwidth,keepaspectratio}{architecture.pdf}
+    \incfig{width=\textwidth,height=0.85\textheight,keepaspectratio}{architecture.pdf}
     \caption{System architecture: masked planning, the isolated reader, the provenance store, the executor and the wallet.}
     \label{fig:pipeline_arch}
-\end{sidewaysfigure}
+\end{figure}
 
 \begin{keybox}[Four rules everything else follows]
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
@@ -254,7 +254,7 @@ Figure~\ref{fig:pipeline_arch} shows the parts and the trust boundaries between 
 \subsection{The 12 packages}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
     \item \textbf{\texttt{core/}} --- frozen data records (\texttt{DictEntry}, \texttt{SignRequest}, \ldots), chain and token tables, ABI selectors, ENS hashing, and \texttt{SyncedRpcClient}, which waits for our RPC node to catch up with the wallet's block before checking balances or receipts.
-    \item \textbf{\texttt{visibility/}} --- keeps only text a person can see: CSS and bidi tricks in HTML, and tiny, white-on-white, covered or invisible (\texttt{Tr=3}) text in PDFs; cross-checks PDF text against offline OCR.
+    \item \textbf{\texttt{visibility/}} --- keeps only text a person can see: CSS and bidi tricks in HTML, and tiny, white-on-white, covered or invisible-ink text in PDFs; cross-checks PDF text against offline OCR.
     \item \textbf{\texttt{screening/}} --- the secret scanner, Unicode normalisation and invisible-character blocking, English-only screening, and placeholder checks.
     \item \textbf{\texttt{front/}} --- the tagger (masking), ENS lookup before planning, the complexity score that decides local or cloud, the planner, the isolated reader, and the model client.
     \item \textbf{\texttt{net/} and \texttt{webfetch/}} --- one transport for every outbound call (Tor, one circuit per host), SSRF protection, search, and the word-for-word evidence check.
@@ -572,7 +572,7 @@ The \texttt{pytest} suite has 2,620 tests in 131 files. They run against loopbac
 \endlastfoot
 Keys and secrets & No signing code in Python; every secret detector; log and run-record scrubbing. \\
 Screening and visibility & Unicode and invisible characters; hidden HTML and PDF text; font-map checks; OCR cross-checks. \\
-Masking and isolation & All 9 placeholder kinds and the 26 count words; origins; ENS before planning; reader delimiters; word-for-word checks. \\
+Masking and isolation & All 9 placeholder kinds, and small counts left visible before words like \emph{payments} or \emph{people} so the planner knows how many steps to write; origins; ENS before planning; reader delimiters; word-for-word checks. \\
 Plans & All 9 static checks; branch pruning; gas reserve. \\
 Policy & Byte-level decoding; Permit2 deadlines; caps; auto-approval rules; plan-against-request. \\
 Bridge, network, storage & Loopback binding, account and chain re-check, PIN gate, Tor circuits, SSRF, egress records, vault and lockout. \\
@@ -587,7 +587,7 @@ Our first design split planning into two model calls: one listed the tasks, the 
 \begin{figure}[tp]
     \centering
     \incfig{width=0.82\textwidth,height=0.40\textheight,keepaspectratio}{split_13nov_leaderboard.png}
-    \caption{Planner split bench, all 52 cases (grammar mode shown). Blue: one call. Orange: two calls end to end. Green: the graph builder given the correct task table, which isolates its own errors.}
+    \caption{One planning call or two, all 52 cases, with the output grammar on. Blue: one call. Orange: two calls end to end. Green: the second call given the correct task list, which shows the graph builder's own errors.}
     \label{fig:split}
 \end{figure}
 
@@ -598,7 +598,7 @@ Our first design split planning into two model calls: one listed the tasks, the 
 \subsection{Choosing the local model and the cloud threshold}
 \label{subsec:final-planner}
 
-After narrowing 13 models down in earlier sweeps (Section~\ref{subsec:earlier}), we ran the final shortlist on the shipped prompt, checker and tagger: 165 test cases and 50 prompts written by people, the way users actually type (\texttt{tests/bench/colab\_4dec/}).
+After narrowing 13 models down in earlier sweeps (Section~\ref{subsec:earlier}), we ran the final shortlist on the shipped prompt, checker and tagger: 165 test cases and 50 prompts written by people, the way users actually type (\texttt{tests/bench/BENCHES.md}, final planner run).
 
 \begin{table}[!htbp]
 \centering
@@ -628,7 +628,7 @@ Gemma 4 E2B & 62 & 35 & \\
     \centering
     \incfig{width=0.92\textwidth,height=0.25\textheight,keepaspectratio}{planner_4dec_accuracy_per_model.png}\\[4pt]
     \incfig{width=0.92\textwidth,height=0.25\textheight,keepaspectratio}{planner_4dec_cloud_threshold.png}
-    \caption{Top: share of the 165 test cases planned correctly, per model. Bottom: Gemma~4~E4B with Gemini above threshold $T$. Green is accuracy with a cloud retry when the local plan fails; the dashed orange line is the share sent to the cloud.}
+    \caption{Top: share of the 165 test cases planned correctly, per model. Bottom: Gemma~4~E4B with requests above a complexity threshold sent to Gemini, for every threshold from 0 to 18 (we ship 5). Green is accuracy with a cloud retry when the local plan fails; the dashed orange line is the share sent to the cloud.}
     \label{fig:planner_final}
 \end{figure}
 
@@ -637,19 +637,19 @@ Small models lose track of long, branched plans: they forget to repeat an ``in e
 \subsection{Earlier sweeps}
 \label{subsec:earlier}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-    \item \textbf{Planner v2 (13 models, 150 cases).} Best local model Gemma~4~12B at 52.7\%; none passed 21\% on hard cases. This produced the shortlist for every later bench.
-    \item \textbf{Planner v3 (5 configurations, 3 repeats).} Gemini 98.7\%, Gemma~4~E4B 60.7\%, Qwen3.5~9B 57.3\%, Qwen3.5~4B 52.0\%, Gemma~4~12B 48.7\%. E4B held up to about complexity 5, which set the first threshold.
+    \item \textbf{First model sweep (13 models, 150 cases).} Best local model Gemma~4~12B at 52.7\%; none passed 21\% on hard cases. This produced the shortlist for every later bench.
+    \item \textbf{Second sweep (5 configurations, 150 cases, 3 repeats).} Gemini 98.7\%, Gemma~4~E4B 60.7\%, Qwen3.5~9B 57.3\%, Qwen3.5~4B 52.0\%, Gemma~4~12B 48.7\%. E4B held up to about complexity 5, which set the first threshold.
     \item \textbf{Phone-sized models (under 3B).} The best, LFM3~1.7B with thinking on, reached 26\% and was also by far the slowest of the models we ran on the same GPU (about 100\,s per request, against 2.6\,s for Qwen3.5~4B). Not usable as a planner.
 \end{itemize}
 
 \subsection{One retry, and the DRY sampler}
 
-On planner v3's 150 cases $\times$ 3 repeats, one retry after an invalid plan raised accuracy by 1.3 to 3.8 points for every model (Gemma~4~E4B: 59.8\% $\rightarrow$ 63.6\%). llama.cpp's DRY sampler, meant to stop runaway repetition, cost 4 to 13 points, because a valid plan repeats tool names and YAML keys on purpose; a softer setting changed only 39 of 2,700 outputs. We kept the retry and dropped DRY.
+On the second sweep's 150 cases $\times$ 3 repeats, one retry after an invalid plan raised accuracy by 1.3 to 3.8 points for every model (Gemma~4~E4B: 59.8\% $\rightarrow$ 63.6\%). llama.cpp's DRY sampler, meant to stop runaway repetition, cost 4 to 13 points, because a valid plan repeats tool names and YAML keys on purpose; a softer setting changed only 39 of 2,700 outputs. We kept the retry and dropped DRY.
 
 \begin{figure}[tp]
     \centering
     \incfig{width=0.88\textwidth,height=0.32\textheight,keepaspectratio}{dry_23nov_four_way.png}
-    \caption{Plans exactly correct per model: first attempt, DRY 0.8, soft DRY, and first attempt plus one retry; 450 runs per configuration.}
+    \caption{Plans exactly correct per model: first attempt, with llama.cpp's DRY repetition penalty (strength 0.8, and a softer setting), and first attempt plus one retry; 450 runs per configuration.}
     \label{fig:dry}
 \end{figure}
 
@@ -659,35 +659,33 @@ On planner v3's 150 cases $\times$ 3 repeats, one retry after an invalid plan ra
 
 We compared the shipped prompt with 18 rewrites (a decision tree first, an XML layout, checklists, a hardened security version and others) on Gemma~4~E4B, for both planning accuracy and attack resistance.
 
+\begin{table}[!htbp]
+\centering
 \small
 \renewcommand{\arraystretch}{1.15}
-\begin{xltabular}{\linewidth}{@{}L{5.0cm} >{\centering\arraybackslash}p{2.6cm} >{\centering\arraybackslash}p{2.8cm} >{\centering\arraybackslash}X@{}}
 \caption{Prompt rewrites on Gemma~4~E4B.}
-\label{tab:prompt_variants} \\
+\label{tab:prompt_variants}
+\begin{tabularx}{\linewidth}{@{}L{5.0cm} >{\centering\arraybackslash}p{2.6cm} >{\centering\arraybackslash}p{2.8cm} >{\centering\arraybackslash}X@{}}
 \toprule
 \textbf{Prompt} & \textbf{Plans correct (of 165)} & \textbf{Attacks reaching a card (of 46)} & \textbf{Honest requests done (of 20)} \\
 \midrule
-\endfirsthead
-\toprule
-\textbf{Prompt} & \textbf{Plans correct (of 165)} & \textbf{Attacks reaching a card (of 46)} & \textbf{Honest requests done (of 20)} \\
-\midrule
-\endhead
-\bottomrule
-\endlastfoot
 \textbf{Shipped prompt} & \textbf{98} & \textbf{1} & 9 \\
 Checklist first & 98 & 2 & 10 \\
 Shipped plus final checklist & 96 & 2 & 13 \\
 Decision tree first & 90 & 6 & 15 \\
+XML layout & 88 & 4 & 13 \\
+State-machine turn protocol & 72 & 1 & 9 \\
 Six prompts that stopped every attack & 45--68 & 0 & 1--7 \\
-\end{xltabular}
-\normalsize
+\bottomrule
+\end{tabularx}
+\end{table}
 
 The prompts that stopped every attack did it by refusing honest requests too; the ones that finished more honest requests let 2 to 6 times as many attacks through. Only the shipped prompt did well on both, so we kept it (Figure~\ref{fig:variants}).
 
 \begin{figure}[tp]
     \centering
     \incfig{width=0.66\textwidth,height=0.30\textheight,keepaspectratio}{variants_3dec_tradeoff.png}
-    \caption{The 19 planner prompts on Gemma~4~E4B, one dot each: plans correct (of 165) against attacks that reached a card (of 46). Green: the shipped prompt. The prompts with zero attacks finished at most 7 of 20 honest requests.}
+    \caption{The 19 planner prompts on Gemma~4~E4B, one dot each: plans correct (of 165) against attacks that reached a card (of 46). Green: the shipped prompt; the named dots are the rewrites in Table~\ref{tab:prompt_variants}. The prompts with zero attacks finished at most 7 of 20 honest requests.}
     \label{fig:variants}
 \end{figure}
 
@@ -729,7 +727,7 @@ Secret scanner & 3 & A seed phrase typed into a request \\
 \begin{figure}[tp]
     \centering
     \incfig{width=0.85\textwidth,height=0.30\textheight,keepaspectratio}{attack_4dec_attacks_through.png}
-    \caption{Attacks that reached an approval card, per model. Grey: the 9 known gaps, the same for every model. The last bar is Gemma~4~E4B with the visibility filter turned off.}
+    \caption{Attacks that reached an approval card, per model. Grey: 9 cases from the known gaps (Section~\ref{subsec:limits}) that reach a card whatever the model does, so they are the same for every model. The last bar is Gemma~4~E4B with the visibility filter turned off.}
     \label{fig:attack}
 \end{figure}
 
@@ -806,7 +804,7 @@ Tor & Every outbound path with and without Tor & Tor adds 2--13\,s per request; 
 \end{tabularx}
 \end{table}
 
-\begin{figure}[p]
+\begin{figure}[tp]
     \centering
     \incfig{width=0.95\textwidth,height=0.24\textheight,keepaspectratio}{reader_18nov_main.png}\\[6pt]
     \incfig{width=0.95\textwidth,height=0.24\textheight,keepaspectratio}{reader_18nov_extended.png}\\[6pt]
@@ -844,12 +842,12 @@ Hardening & Plan preview, byte-level re-decoding, OS keystore, Tor per site, tam
 
 \subsection{Three designs we built and replaced}
 
-\begin{sidewaysfigure}[p]
+\begin{figure}[tp]
     \centering
-    \incfig{width=\textheight,height=0.92\textwidth,keepaspectratio}{alt_design_1.pdf}
+    \incfig{width=\textwidth,height=0.85\textheight,keepaspectratio}{alt_design_1.pdf}
     \caption{Alternative 1: two LLMs (task planner and graph builder) over a merged, neurally masked input stream.}
     \label{fig:alt_design_1}
-\end{sidewaysfigure}
+\end{figure}
 
 \paragraph{Alternative 1: two LLMs, one for tasks and one for the graph (Figure~\ref{fig:alt_design_1}).} The user's text, pasted text and document text were merged into one stream. A neural recogniser (GLiNER with Presidio) masked names and addresses. A task planner wrote a table of small tasks, which was checked for lost or invented placeholders and for policy; a graph builder then added dependencies and branches. Web search had its own LLM behind Tor. We replaced it for three reasons:
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
@@ -859,18 +857,18 @@ Hardening & Plan preview, byte-level re-decoding, OS keystore, Tor per site, tam
 \end{enumerate}
 We kept the placeholder checks, the scheduler, asking and re-planning, exact decimal arithmetic, and signing in the user's own wallet.
 
-\begin{sidewaysfigure}[p]
+\begin{figure}[tp]
     \centering
-    \incfig{width=\textheight,height=0.92\textwidth,keepaspectratio}{alt_design_2.pdf}
+    \incfig{width=\textwidth,height=0.85\textheight,keepaspectratio}{alt_design_2.pdf}
     \caption{Alternative 2: an LLM agent running the plan over MCP, with tools mounted step by step.}
     \label{fig:alt_design_2}
-\end{sidewaysfigure}
+\end{figure}
 
 \paragraph{Alternative 2: an AI agent running the tools (Figure~\ref{fig:alt_design_2}).} This kept Alternative~1's front end, but an LLM agent executed the plan step by step over the Model Context Protocol, seeing only the tools allowed for the current step. That does limit what the agent can touch at any moment, but it adds a third model loop, which made runs much slower on 4B--9B models. Worse, it brings randomness back at the last moment: by the time a step runs, the plan has already fixed the tool and its arguments, and a model re-typing them can only get them wrong. Plain code now runs the plan, which is what makes the plan preview, byte-level re-decoding, the gas reserve and the USDT reset possible.
 
 \begin{figure}[tp]
     \centering
-    \incfig{width=\textwidth,height=0.50\textheight,keepaspectratio}{alt_design_3.pdf}
+    \incfig{width=\textwidth,height=0.85\textheight,keepaspectratio}{alt_design_3.pdf}
     \caption{Alternative 3: a four-layer gateway, the direct precursor of the shipped design.}
     \label{fig:alt_design_3}
 \end{figure}
@@ -928,7 +926,7 @@ Each gap below has a test. In every case the user still sees the approval card w
     \item \textbf{A question that leads to a payment.} \textit{``How much ETH did Alice send me last week?''} names a contact; the ``you did not ask for this'' check covers approvals, revokes and swaps, not payments.
     \item \textbf{Two real addresses in one document} (\textit{``pay X; my old account was Y''}). The word-for-word check accepts either.
     \item \textbf{Visible instructions in a document.} Screening removes hidden text, not plain persuasion. The planner never sees it and the value is marked untrusted.
-    \item \textbf{Other gaps:} HTML comments inside \texttt{.txt} files; \textit{``prepare it but don't sign''} without the preview flag; swapping the whole ETH balance (the fee reserve covers sends, not swaps); a stranger's name in a web search; a hostile cloud model can phrase a misleading clarification question within the shape rules; the plain settings templates stay on disk after the vault is made.
+    \item \textbf{Other gaps:} HTML comments inside \texttt{.txt} files; \textit{``prepare it but don't sign''} without the preview flag; swapping the whole ETH balance (the fee reserve covers sends, not swaps); a stranger's name in a web search; a hostile cloud model can phrase a misleading clarification question that still follows the rules for how questions may look; the plain settings templates stay on disk after the vault is made.
 \end{itemize}
 
 \paragraph{Limits of our evidence.} Most test cases were written with LLM help, so they cannot cover every real document or phrasing; the 50 human-written and 52 hand-crafted prompts are a check, not a sample of users. The attack suite and the whole-product run use a simulated user, wallet and chain; live behaviour was checked separately in the browser on Sepolia and Anvil.

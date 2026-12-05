@@ -176,8 +176,7 @@ Every router, Permit2 and token contract Kibo uses was **checked on chain**; the
 │   ├── 3962_architecture.png      same diagram, shown at the top of this page
 │   ├── data_flow.pdf / .png       data-flow diagram
 │   ├── alt_design_1..3.pdf / .png the alternative designs we compared
-│   ├── source/                    editable draw.io source of every diagram
-│   └── report/                    LaTeX write-up of the benchmarks and its figures
+│   └── source/                    editable draw.io source of every diagram
 ├── source/
 │   ├── launch.py                  setup / start / fresh-start launcher
 │   ├── requirements.txt           dependencies (requirements.lock.txt: exact tested environment)
@@ -209,6 +208,7 @@ Every router, Permit2 and token contract Kibo uses was **checked on chain**; the
     ├── failure_analysis.md        reproduced failures, root causes, compared fixes, remaining weaknesses
     ├── THREAT_MODEL.md            threats, controls and residual risks
     ├── INDEX.md                   map of all docs
+    ├── report/                    the report (main.pdf), its LaTeX source and figures
     ├── MAINNET_READINESS.md, DECISION_*.md
     ├── engineering/  red_team/    module notes; red-team rounds
     └── assets/                    screenshots used in the docs

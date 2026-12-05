@@ -57,7 +57,7 @@ Expected behaviour:
 
 **Results.** Below complexity 10, one call beat two calls on all 6 laptop-sized models: 47% to 61% correct, against 19% to 46%, in about half the time. From complexity 10 up, both modes collapsed to 1% to 14%. Gemini stayed near 100%.
 
-![Leaderboard: Mode A vs Mode B per model](bench_screenshots/split_13nov_leaderboard.png)
+![One call vs two calls, per model](bench_screenshots/split_13nov_leaderboard.png)
 
 ![Accuracy by complexity bucket](bench_screenshots/split_13nov_cloud_threshold.png)
 
@@ -285,7 +285,7 @@ Both runs started from planner v3's saved first attempts (§4) and were stitched
 
 ![Validity and accuracy, first attempt vs retry](bench_screenshots/retry_23nov_validity_and_accuracy.png)
 
-![First vs DRY 0.8 vs soft DRY vs retry](bench_screenshots/dry_23nov_four_way.png)
+![First attempt vs DRY sampler vs softer DRY vs one retry](bench_screenshots/dry_23nov_four_way.png)
 
 **Decision.** **Keep the single retry (already in the product); drop DRY.** It breaks plan structure more than the loops it was meant to stop.
 
