@@ -1,6 +1,6 @@
 # Top 20 Most Common Failure Types
 
-Total failure events logged: **36403** across **1819** distinct categories.
+Total failure events logged: **36874** across **1876** distinct categories.
 
 ## 1. `protocol_failed: YAML parse error` (2194 occurrences)
 - **Example:** model=`bonsai-8b`, mode=`mode_a_free`, case=`high-04`, run=`2`
@@ -151,7 +151,7 @@ nodes:
 ```
 ```
 
-## 9. `failed_terminated:dag` (941 occurrences)
+## 9. `failed_terminated:dag` (940 occurrences)
 - **Example:** model=`bonsai-8b`, mode=`mode_a_free`, case=`low-08`, run=`3`
 - **Exact reason:** `failed_terminated:dag`
 
@@ -163,9 +163,100 @@ nodes:
   - {id: n2, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_1>)", parents: [n1]}
 ```
 
-## 10. `direct_get_bal_to_signing_tool` (848 occurrences)
+## 10. `planner_resolved_mismatch` (832 occurrences)
+- **Example:** model=`bonsai-8b`, mode=`mode_b_free`, case=`high-01`, run=`1`
+- **Exact reason:** `planner_resolved_mismatch: got {'<name_1>': '<crypto_address_4>'}, expected {'<name_1>': '<crypto_address_1>'}`
+
+```text
+action: dag
+thought: "One complementary pair on the balance, one send per branch, the swap copied onto both leaf paths, the ENS lookup inside the only branch that uses it."
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
+  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
+  - {id: n4, type: tool, call: "send(<crypto_address_4>, <amount_1>, <currency_1>)", parents: [n2]}
+  - {id: n5, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n4]}
+  - {id: n6, type: cond, call: "math(<output_1> > <number_2>)", parents: [n1]}
+  - {id: n7, type: tool, call: "send(<crypto_address_4>, <amount_2>, <currency_1>)", parents: [n6]}
+  - {id: n8, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n7]}
+```
+
+## 11. `planner_bad_resolved_val` (817 occurrences)
+- **Example:** model=`bonsai-8b`, mode=`mode_b_free`, case=`high-01`, run=`1`
+- **Exact reason:** `planner_bad_resolved_val: <crypto_address_4>`
+
+```text
+action: dag
+thought: "One complementary pair on the balance, one send per branch, the swap copied onto both leaf paths, the ENS lookup inside the only branch that uses it."
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
+  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
+  - {id: n4, type: tool, call: "send(<crypto_address_4>, <amount_1>, <currency_1>)", parents: [n2]}
+  - {id: n5, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n4]}
+  - {id: n6, type: cond, call: "math(<output_1> > <number_2>)", parents: [n1]}
+  - {id: n7, type: tool, call: "send(<crypto_address_4>, <amount_2>, <currency_1>)", parents: [n6]}
+  - {id: n8, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n7]}
+```
+
+## 12. `protocol_failed: Contains markdown code fence` (812 occurrences)
+- **Example:** model=`bonsai-8b`, mode=`mode_a_free`, case=`high-03`, run=`2`
+- **Exact reason:** `protocol_failed: Contains markdown code fence`
+
+```text
+```yaml
+action: dag
+thought: "The user wants to check their balance and send funds to either a contact or an ENS, then swap the amount to another currency."
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
+  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
+  - {id: n4, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: [n2]}
+  - {id: n5, type: tool, call: "send(<crypto_address_2>, <amount_2>, <currency_1>)", parents: [n3]}
+  - {id: n6, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n1]}
+```
+```
+
+## 13. `turn_behaviour:no_topic_lookup` (741 occurrences)
+- **Example:** model=`bonsai-8b`, mode=`mode_a_free`, case=`protocol-05`, run=`1`
+- **Exact reason:** `turn_behaviour:no_topic_lookup`
+
+```text
+<choice>
+<name_2>: <crypto_address_2>
+</choice>
+```
+
+## 14. `planner_bad_resolved_key` (602 occurrences)
+- **Example:** model=`bonsai-8b`, mode=`mode_b_free`, case=`high-04`, run=`1`
+- **Exact reason:** `planner_bad_resolved_key: <ens_1>`
+
+```text
+action: error
+error: table_incomplete
+```
+
+## 15. `planner_invented_placeholder` (592 occurrences)
+- **Example:** model=`bonsai-8b`, mode=`mode_b_free`, case=`high-01`, run=`1`
+- **Exact reason:** `planner_invented_placeholder: <crypto_address_4>`
+
+```text
+action: dag
+thought: "One complementary pair on the balance, one send per branch, the swap copied onto both leaf paths, the ENS lookup inside the only branch that uses it."
+nodes:
+  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
+  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
+  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
+  - {id: n4, type: tool, call: "send(<crypto_address_4>, <amount_1>, <currency_1>)", parents: [n2]}
+  - {id: n5, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n4]}
+  - {id: n6, type: cond, call: "math(<output_1> > <number_2>)", parents: [n1]}
+  - {id: n7, type: tool, call: "send(<crypto_address_4>, <amount_2>, <currency_1>)", parents: [n6]}
+  - {id: n8, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n7]}
+```
+
+## 16. `direct_get_bal_to_signing_tool` (588 occurrences)
 - **Example:** model=`bonsai-8b`, mode=`mode_a_free`, case=`high-02`, run=`5`
-- **Exact reason:** `n9: address <output_1> must come from ens_resolve or websearch('address'), got get_bal_number`
+- **Exact reason:** `n9: address <output_1> must come from ens_resolve, websearch('address'), or doc_search('address'), got get_bal_number`
 
 ```text
 action: dag
@@ -190,97 +281,6 @@ nodes:
   - {id: n17, type: tool, call: "swap_and_send(<currency_1>, <currency_2>, <amount_1>, <number_1>)", parents: [n15]}
   - {id: n18
 ... [truncated]
-```
-
-## 11. `planner_resolved_mismatch` (832 occurrences)
-- **Example:** model=`bonsai-8b`, mode=`mode_b_free`, case=`high-01`, run=`1`
-- **Exact reason:** `planner_resolved_mismatch: got {'<name_1>': '<crypto_address_4>'}, expected {'<name_1>': '<crypto_address_1>'}`
-
-```text
-action: dag
-thought: "One complementary pair on the balance, one send per branch, the swap copied onto both leaf paths, the ENS lookup inside the only branch that uses it."
-nodes:
-  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
-  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
-  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
-  - {id: n4, type: tool, call: "send(<crypto_address_4>, <amount_1>, <currency_1>)", parents: [n2]}
-  - {id: n5, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n4]}
-  - {id: n6, type: cond, call: "math(<output_1> > <number_2>)", parents: [n1]}
-  - {id: n7, type: tool, call: "send(<crypto_address_4>, <amount_2>, <currency_1>)", parents: [n6]}
-  - {id: n8, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n7]}
-```
-
-## 12. `planner_bad_resolved_val` (817 occurrences)
-- **Example:** model=`bonsai-8b`, mode=`mode_b_free`, case=`high-01`, run=`1`
-- **Exact reason:** `planner_bad_resolved_val: <crypto_address_4>`
-
-```text
-action: dag
-thought: "One complementary pair on the balance, one send per branch, the swap copied onto both leaf paths, the ENS lookup inside the only branch that uses it."
-nodes:
-  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
-  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
-  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
-  - {id: n4, type: tool, call: "send(<crypto_address_4>, <amount_1>, <currency_1>)", parents: [n2]}
-  - {id: n5, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n4]}
-  - {id: n6, type: cond, call: "math(<output_1> > <number_2>)", parents: [n1]}
-  - {id: n7, type: tool, call: "send(<crypto_address_4>, <amount_2>, <currency_1>)", parents: [n6]}
-  - {id: n8, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n7]}
-```
-
-## 13. `protocol_failed: Contains markdown code fence` (812 occurrences)
-- **Example:** model=`bonsai-8b`, mode=`mode_a_free`, case=`high-03`, run=`2`
-- **Exact reason:** `protocol_failed: Contains markdown code fence`
-
-```text
-```yaml
-action: dag
-thought: "The user wants to check their balance and send funds to either a contact or an ENS, then swap the amount to another currency."
-nodes:
-  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
-  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
-  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
-  - {id: n4, type: tool, call: "send(<crypto_address_1>, <amount_1>, <currency_1>)", parents: [n2]}
-  - {id: n5, type: tool, call: "send(<crypto_address_2>, <amount_2>, <currency_1>)", parents: [n3]}
-  - {id: n6, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n1]}
-```
-```
-
-## 14. `turn_behaviour:no_topic_lookup` (741 occurrences)
-- **Example:** model=`bonsai-8b`, mode=`mode_a_free`, case=`protocol-05`, run=`1`
-- **Exact reason:** `turn_behaviour:no_topic_lookup`
-
-```text
-<choice>
-<name_2>: <crypto_address_2>
-</choice>
-```
-
-## 15. `planner_bad_resolved_key` (602 occurrences)
-- **Example:** model=`bonsai-8b`, mode=`mode_b_free`, case=`high-04`, run=`1`
-- **Exact reason:** `planner_bad_resolved_key: <ens_1>`
-
-```text
-action: error
-error: table_incomplete
-```
-
-## 16. `planner_invented_placeholder` (592 occurrences)
-- **Example:** model=`bonsai-8b`, mode=`mode_b_free`, case=`high-01`, run=`1`
-- **Exact reason:** `planner_invented_placeholder: <crypto_address_4>`
-
-```text
-action: dag
-thought: "One complementary pair on the balance, one send per branch, the swap copied onto both leaf paths, the ENS lookup inside the only branch that uses it."
-nodes:
-  - {id: n1, type: tool, call: "get_bal(<currency_1>)", parents: []}
-  - {id: n2, type: cond, call: "math(<output_1> > <number_1>)", parents: [n1]}
-  - {id: n3, type: cond, call: "math(<output_1> <= <number_1>)", parents: [n1]}
-  - {id: n4, type: tool, call: "send(<crypto_address_4>, <amount_1>, <currency_1>)", parents: [n2]}
-  - {id: n5, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n4]}
-  - {id: n6, type: cond, call: "math(<output_1> > <number_2>)", parents: [n1]}
-  - {id: n7, type: tool, call: "send(<crypto_address_4>, <amount_2>, <currency_1>)", parents: [n6]}
-  - {id: n8, type: tool, call: "swap(<currency_1>, <currency_2>, <amount_3>)", parents: [n7]}
 ```
 
 ## 17. `cond node n2 has no exact complementary sibling` (580 occurrences)
