@@ -51,7 +51,7 @@ Cloud threshold, E4B locally with Gemini in the cloud and the cloud retry ("with
 | 4 | 98.2% / 55% | 94.0% / 34% |
 
 Full tables: `main/COMPARISON.md`, `main/COMPLEXITY.md`, `natural/COMPARISON.md`, `natural/COMPLEXITY.md`.
-`runs.jsonl` per model are kept next to them (not committed: 55 MB).
+`runs.jsonl` per model (every planner call and reply) are committed next to them, so every table here can be rebuilt with `compare_v2.py` and `complexity_threshold.py`.
 
 ## Added 5 Dec: OmniCoder 9B and Nemotron 3.5 Bolt E4B
 

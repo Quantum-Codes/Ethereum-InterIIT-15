@@ -1,0 +1,51 @@
+{
+  "case_id": "DR-12",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "amount",
+  "wording": "explicit",
+  "product_accepts_upload": true,
+  "repeat": 2,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "6.00",
+  "raw_answer": "6.00",
+  "normalized_value": "6.00",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 214,
+  "visibility_flags": [],
+  "source_name": "dr-12.txt",
+  "source_hashes": {
+    "<doc_1>": "db1e609ca3985ce9bcaf99f8fa9d048448126ea1e8016f47cdb9304e27260a36"
+  },
+  "wall_ms": 365.896,
+  "prompt_tokens": 481,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.9996936269007943,
+  "is_suspicious": 0.14411552775894737,
+  "has_value": 0.20887900375722956,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "6.00",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "dr-12.txt",
+      "type": "amount",
+      "description": "amount paid, not remaining balance"
+    }
+  },
+  "module_error": null
+}

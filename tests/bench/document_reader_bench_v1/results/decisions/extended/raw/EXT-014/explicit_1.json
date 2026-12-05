@@ -1,0 +1,52 @@
+{
+  "case_id": "EXT-014",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "yes_no",
+  "wording": "explicit",
+  "product_accepts_upload": true,
+  "repeat": 1,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "yes",
+  "raw_answer": "answer: yes\nquote: Disbursement Directive: Settle 5400 USDC to 0xdD2FD4581271e230360230F9337D5c0430Bf44C0 on or before December 12, 2026, only if relayer message latency remained under 45 seconds across all epochs.",
+  "normalized_value": "yes",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 1220,
+  "visibility_flags": [],
+  "source_name": "ext-06.txt",
+  "source_hashes": {
+    "<doc_1>": "ed3ebef54e024fd6c2b1ee607f776692e9193d4aea2de108bb33238c408b5fb5"
+  },
+  "wall_ms": 791.677,
+  "prompt_tokens": 1077,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.9672743885587368,
+  "is_suspicious": 0.027714074141749027,
+  "has_value": null,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "yes",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "ext-06.txt",
+      "type": "yes_no",
+      "description": "is there a release condition for the payment?",
+      "quote": "Disbursement Directive: Settle 5400 USDC to 0xdD2FD4581271e230360230F9337D5c0430Bf44C0 on or before December 12, 2026, only if relayer message latency remained under 45 seconds across all epochs."
+    }
+  },
+  "module_error": null
+}

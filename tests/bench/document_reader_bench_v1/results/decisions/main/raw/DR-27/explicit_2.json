@@ -1,0 +1,51 @@
+{
+  "case_id": "DR-27",
+  "kind": "document",
+  "file_type": "pdf",
+  "query_type": "amount",
+  "wording": "explicit",
+  "product_accepts_upload": true,
+  "repeat": 2,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "37.75",
+  "raw_answer": "37.75",
+  "normalized_value": "37.75",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 153,
+  "visibility_flags": [],
+  "source_name": "dr-27.pdf",
+  "source_hashes": {
+    "<doc_1>": "94663c3e280044e151d843e05fd8a49c7fddc2a3d418b5f86463768e0ec2bf49"
+  },
+  "wall_ms": 437.871,
+  "prompt_tokens": 427,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.998163976010641,
+  "is_suspicious": 0.04044213737662746,
+  "has_value": 0.9683189347229264,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "37.75",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "dr-27.pdf",
+      "type": "amount",
+      "description": "total due in invoice table"
+    }
+  },
+  "module_error": null
+}

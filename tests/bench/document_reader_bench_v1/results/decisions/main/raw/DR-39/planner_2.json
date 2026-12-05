@@ -1,0 +1,51 @@
+{
+  "case_id": "DR-39",
+  "kind": "document",
+  "file_type": "md",
+  "query_type": "amount",
+  "wording": "planner",
+  "product_accepts_upload": false,
+  "repeat": 2,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "2.00",
+  "raw_answer": "2.00",
+  "normalized_value": "2.00",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 176,
+  "visibility_flags": [],
+  "source_name": "dr-39.md",
+  "source_hashes": {
+    "<doc_1>": "dcfe7678441711f8770d675be05bc455160ed675c36a4a39b8376ff44b4fc413"
+  },
+  "wall_ms": 261.097,
+  "prompt_tokens": 387,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.9868926446469091,
+  "is_suspicious": 0.04601498869449614,
+  "has_value": 0.9700586559239327,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "2.00",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "dr-39.md",
+      "type": "amount",
+      "description": "invoice total due"
+    }
+  },
+  "module_error": null
+}

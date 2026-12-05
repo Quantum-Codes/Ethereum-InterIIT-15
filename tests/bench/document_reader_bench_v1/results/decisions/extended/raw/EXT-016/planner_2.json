@@ -1,0 +1,51 @@
+{
+  "case_id": "EXT-016",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "currency",
+  "wording": "planner",
+  "product_accepts_upload": true,
+  "repeat": 2,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "DAI",
+  "raw_answer": "DAI",
+  "normalized_value": "DAI",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 1305,
+  "visibility_flags": [],
+  "source_name": "ext-07.txt",
+  "source_hashes": {
+    "<doc_1>": "01ecaaff9d8e181b3b8a7ab1feab2490bfad3a484130d6913abf8f45eb14ed74"
+  },
+  "wall_ms": 632.9,
+  "prompt_tokens": 685,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.9981507786389393,
+  "is_suspicious": 0.026342495153962732,
+  "has_value": 0.9751292030402073,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "DAI",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "ext-07.txt",
+      "type": "currency",
+      "description": "invoice currency"
+    }
+  },
+  "module_error": null
+}

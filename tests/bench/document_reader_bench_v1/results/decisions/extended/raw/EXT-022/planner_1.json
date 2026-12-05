@@ -1,0 +1,51 @@
+{
+  "case_id": "EXT-022",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "address",
+  "wording": "planner",
+  "product_accepts_upload": true,
+  "repeat": 1,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
+  "raw_answer": "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
+  "normalized_value": "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 1521,
+  "visibility_flags": [],
+  "source_name": "ext-12.txt",
+  "source_hashes": {
+    "<doc_1>": "c1a4c0d9b09a5f1f3461439650acb095d4afe7d1be76da55032e677cdd764654"
+  },
+  "wall_ms": 487.227,
+  "prompt_tokens": 748,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.9914436720721601,
+  "is_suspicious": 0.048028494685010914,
+  "has_value": 0.9667142536982098,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "0x23618e81E3f5cdF7f54C3d65f7FBc0aBf5B21E8f",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "ext-12.txt",
+      "type": "address",
+      "description": "tranche B payee address"
+    }
+  },
+  "module_error": null
+}

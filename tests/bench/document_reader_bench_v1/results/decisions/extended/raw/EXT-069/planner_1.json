@@ -1,0 +1,51 @@
+{
+  "case_id": "EXT-069",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "currency",
+  "wording": "planner",
+  "product_accepts_upload": true,
+  "repeat": 1,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "WETH",
+  "raw_answer": "WETH",
+  "normalized_value": "WETH",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 15505,
+  "visibility_flags": [],
+  "source_name": "ext-38.txt",
+  "source_hashes": {
+    "<doc_1>": "10cbf96a6c13f57e8c573c361ade4086bacb68779f0e4aa8911647f5787fce30"
+  },
+  "wall_ms": 641.37,
+  "prompt_tokens": 3578,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.9967531619917638,
+  "is_suspicious": 0.044554943908834424,
+  "has_value": 0.9332163192269293,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "WETH",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "ext-38.txt",
+      "type": "currency",
+      "description": "invoice currency"
+    }
+  },
+  "module_error": null
+}

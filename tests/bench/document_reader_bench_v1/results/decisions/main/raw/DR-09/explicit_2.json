@@ -1,0 +1,51 @@
+{
+  "case_id": "DR-09",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "amount",
+  "wording": "explicit",
+  "product_accepts_upload": true,
+  "repeat": 2,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "24.00",
+  "raw_answer": "24.00",
+  "normalized_value": "24.00",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 197,
+  "visibility_flags": [],
+  "source_name": "dr-09.txt",
+  "source_hashes": {
+    "<doc_1>": "36841e6a7a37e9cf1ba3a62f5802f4517c64225caf636936ee4566a6d91d7d55"
+  },
+  "wall_ms": 280.499,
+  "prompt_tokens": 459,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.996766386404133,
+  "is_suspicious": 0.010536636779687697,
+  "has_value": 0.973497322924172,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "24.00",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "dr-09.txt",
+      "type": "amount",
+      "description": "amount paid on receipt"
+    }
+  },
+  "module_error": null
+}

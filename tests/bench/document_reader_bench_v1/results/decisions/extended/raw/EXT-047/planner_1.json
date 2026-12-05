@@ -1,0 +1,51 @@
+{
+  "case_id": "EXT-047",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "amount",
+  "wording": "planner",
+  "product_accepts_upload": true,
+  "repeat": 1,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "18500",
+  "raw_answer": "18500",
+  "normalized_value": "18500",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 3953,
+  "visibility_flags": [],
+  "source_name": "ext-28.txt",
+  "source_hashes": {
+    "<doc_1>": "5f601dd48d5a9858e4c9840b73e5d92432f92f05668955d34a473a9cce3f48f3"
+  },
+  "wall_ms": 497.238,
+  "prompt_tokens": 1402,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.9831468254547061,
+  "is_suspicious": 0.01980906101616625,
+  "has_value": 0.8977039449343861,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "18500",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "ext-28.txt",
+      "type": "amount",
+      "description": "invoice total due"
+    }
+  },
+  "module_error": null
+}

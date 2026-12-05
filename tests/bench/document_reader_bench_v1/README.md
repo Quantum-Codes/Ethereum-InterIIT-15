@@ -130,5 +130,4 @@ readable cases: E4B 98.7%, 12B 100%, Qwen 9B 90.0%, Qwen 4B 96.5%, Gemini 96.97%
 
 The run used this folder's `harness/run_bench.py` before the 3 Dec move to the submission layout; the copy here
 is that version with only its repository paths updated (`source/src`). `results/model_run_preflight.json` is the
-earlier blocked attempt (no GPU in that container), kept as a record. Per-attempt traces (`raw/`) and the
-extended-set `results.json` files are kept locally and not committed (see `results/.gitignore`).
+earlier blocked attempt (no GPU in that container), kept as a record. Per-attempt traces (`raw/<case>/<repeat>.json`) and every `results.json` are committed, so each report can be checked against the model's raw replies.

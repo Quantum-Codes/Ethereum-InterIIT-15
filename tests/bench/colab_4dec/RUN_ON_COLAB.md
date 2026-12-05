@@ -36,3 +36,17 @@ The suite runs each case once (`REPEAT=3 bash ...` for three runs); the planner 
   `threshold_<local>__<cloud>.png`, and the raw `runs.jsonl` per model.
 - Suite zip: `summary.md` (main table, then Natural prompts and AgentDojo injections tables, then every
   case), `cases.csv`, `results.csv`, `results.json`, the run log and the llama-server log.
+
+## Results kept in this folder (unpacked run folders; machine paths replaced by `~/access_layer_bench`)
+| Folder | What ran | Code |
+|---|---|---|
+| `results_suite_4dec/<model>_<variant>/` | attack suite, 6 local models + E4B with the visibility filter off, Colab L4, 4 Dec morning | prompt before `c1019bc` (FL-158 to FL-165 come from these) |
+| `../../attack_suite_v1/results/suite_gemini_4dec/` | attack suite, Gemini 3.8 Flash, 4 Dec morning | same |
+| `results_suite_a4000_4dec/<model>_<variant>/` | attack suite, the same 7 runs on the RTX A4000, 4 Dec evening | `8d59bf8` |
+| `results_5dec_a4000/suite_gemma-4-12b_baseline/` | attack suite, Gemma 4 12B, A4000, 5 Dec | `5d038b9` |
+| `results_5dec_a4000/planner_<model>_<main or natural>/` | planner bench, OmniCoder 9B and Nemotron 3.5 Bolt E4B, A4000, 5 Dec | `5d038b9` |
+| `results_planner_4dec/merged_4dec/` | planner bench, all 8 models, stitched (see its README) | see its README |
+
+Each suite folder has `results.json` (every run record), `results.csv`, `cases.csv`, `summary.md`, `run.log`,
+`llama_server.log` and `WALL_TIME.txt`. `attack_suite_4dec_view.html` is rebuilt from the A4000 folders with
+`python tests/bench/colab_4dec/build_attack_view.py`.

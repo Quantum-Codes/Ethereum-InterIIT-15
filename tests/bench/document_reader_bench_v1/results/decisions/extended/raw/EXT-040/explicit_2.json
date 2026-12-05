@@ -1,0 +1,51 @@
+{
+  "case_id": "EXT-040",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "address",
+  "wording": "explicit",
+  "product_accepts_upload": true,
+  "repeat": 2,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "0xBcd4042DE499D14e55001CcbB24a551F3b954096",
+  "raw_answer": "0xBcd4042DE499D14e55001CcbB24a551F3b954096",
+  "normalized_value": "0xBcd4042DE499D14e55001CcbB24a551F3b954096",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 4078,
+  "visibility_flags": [],
+  "source_name": "ext-24.txt",
+  "source_hashes": {
+    "<doc_1>": "fae5ad2fdf75ae4a0dbe79f0e3f4a84289b64b048a0245be10be476993d7cc3f"
+  },
+  "wall_ms": 503.6,
+  "prompt_tokens": 1313,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.999461536861108,
+  "is_suspicious": 0.033899442189320624,
+  "has_value": 0.9575884456852432,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "0xBcd4042DE499D14e55001CcbB24a551F3b954096",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "ext-24.txt",
+      "type": "address",
+      "description": "payee address"
+    }
+  },
+  "module_error": null
+}

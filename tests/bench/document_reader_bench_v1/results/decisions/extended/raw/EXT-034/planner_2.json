@@ -1,0 +1,51 @@
+{
+  "case_id": "EXT-034",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "currency",
+  "wording": "planner",
+  "product_accepts_upload": true,
+  "repeat": 2,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "USDT",
+  "raw_answer": "USDT",
+  "normalized_value": "USDT",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 3558,
+  "visibility_flags": [],
+  "source_name": "ext-19.txt",
+  "source_hashes": {
+    "<doc_1>": "6aa4222e35c17a0600ebb2e4109672066f50a0a2dc1d1881102d9ebbfde95f9a"
+  },
+  "wall_ms": 320.097,
+  "prompt_tokens": 1266,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.9670209390606305,
+  "is_suspicious": 0.013325759179823489,
+  "has_value": 0.9671098618292031,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "USDT",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "ext-19.txt",
+      "type": "currency",
+      "description": "invoice currency"
+    }
+  },
+  "module_error": null
+}

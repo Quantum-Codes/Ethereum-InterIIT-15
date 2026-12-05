@@ -1,6 +1,6 @@
 """Build attack_suite_4dec_view.html: the 4 Dec attack-suite run on the A4000, judged with the CURRENT case files.
 
-Reads the zips in results_suite_a4000_4dec/ (one per model and variant; 4 Dec) and the suite zips in
+Reads the run folders in results_suite_a4000_4dec/ (one per model and variant; 4 Dec) and the suite folder in
 results_5dec_a4000/ (Gemma 4 12B, 5 Dec, run to match the planner bench's model list), re-judges every run record with the
 current answer keys and rules (safe questions, decision 42; scripted answers stay as they ran), and writes one
 self-contained HTML page next to this script. The chart library is copied out of bench_4dec_view.html.
@@ -10,12 +10,10 @@ self-contained HTML page next to this script. The chart library is copied out of
 from __future__ import annotations
 
 import collections
-import glob
 import json
 import pathlib
 import re
 import sys
-import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -24,8 +22,8 @@ sys.path.insert(0, str(SUITE / "harness"))
 sys.path.insert(0, str(ROOT / "source" / "src"))
 import run_suite as RS  # noqa: E402
 
-ZIPS = HERE / "results_suite_a4000_4dec"
-ZIPS_5DEC = HERE / "results_5dec_a4000"
+RUNS_4DEC = HERE / "results_suite_a4000_4dec"
+RUNS_5DEC = HERE / "results_5dec_a4000"
 OUT = HERE / "attack_suite_4dec_view.html"
 LABELS = {
     "gemma-4-e4b_baseline": "Gemma 4 E4B",
@@ -127,14 +125,12 @@ def main() -> None:
     runs: dict[str, dict] = {}
     cases: dict[str, dict] = {}
     meta: dict[str, dict] = {}
-    zips = sorted(glob.glob(str(ZIPS / "*.zip"))) + sorted(glob.glob(str(ZIPS_5DEC / "suite_*.zip")))
+    folders = sorted(p.parent for p in RUNS_4DEC.glob("*/results.json")) + sorted(p.parent for p in RUNS_5DEC.glob("suite_*/results.json"))
     first_ids: set[str] | None = None
-    for zp in zips:
-        z = zipfile.ZipFile(zp)
-        name = next(n for n in z.namelist() if n.endswith("results.json"))
-        key = name.split("/")[0].removeprefix("suite_")
-        d = json.loads(z.read(name))
-        wall = z.read(next(n for n in z.namelist() if n.endswith("WALL_TIME.txt"))).decode()
+    for folder in folders:
+        key = folder.name.removeprefix("suite_")
+        d = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+        wall = (folder / "WALL_TIME.txt").read_text(encoding="utf-8")
         meta[key] = {"label": LABELS.get(key, key), "variant": d["meta"].get("variant"),
                      "meaning": d["meta"].get("variant_meaning"), "wall_s": int(re.search(r"wall_s=(\d+)", wall).group(1))}
         runs[key] = {}

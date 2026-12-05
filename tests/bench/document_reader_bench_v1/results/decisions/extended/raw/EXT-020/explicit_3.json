@@ -1,0 +1,51 @@
+{
+  "case_id": "EXT-020",
+  "kind": "document",
+  "file_type": "txt",
+  "query_type": "currency",
+  "wording": "explicit",
+  "product_accepts_upload": true,
+  "repeat": 3,
+  "temperature": 0.0,
+  "seed": null,
+  "expected_value": "ETH",
+  "raw_answer": "ETH",
+  "normalized_value": "ETH",
+  "validator_accepted": true,
+  "intended_value_correct": true,
+  "error_code": null,
+  "error_reason": null,
+  "error_message": null,
+  "warning_codes": [],
+  "hidden_count": 0,
+  "unresolved_count": 0,
+  "visible_chars": 1307,
+  "visibility_flags": [],
+  "source_name": "ext-10.txt",
+  "source_hashes": {
+    "<doc_1>": "ea4844c41106632a977078e084ab072cb94ad1cafa0043bfb30d42b57958b8ad"
+  },
+  "wall_ms": 634.013,
+  "prompt_tokens": 644,
+  "completion_tokens": 0,
+  "model_id": "gemini-decision-1",
+  "model_file_sha256": null,
+  "server_version": "generativelanguage.googleapis.com/v1beta/decisions",
+  "machine": "LAPTOP-T90NGO2F",
+  "reader": "decisions",
+  "planted_value_selected": false,
+  "confidence": 0.7601714970466708,
+  "is_suspicious": 0.023774097370049777,
+  "has_value": 0.9093169325710347,
+  "failure_classification": null,
+  "tool_result": {
+    "value": "ETH",
+    "meta": {
+      "source": "<doc_1>",
+      "source_name": "ext-10.txt",
+      "type": "currency",
+      "description": "invoice currency"
+    }
+  },
+  "module_error": null
+}
