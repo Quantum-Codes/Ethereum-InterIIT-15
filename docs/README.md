@@ -2,11 +2,11 @@
 
 > Tell it what you want to do on Ethereum-based wallets in English, review the exact plan and transaction details, and sign safely in your browser wallet.
 
-Kibo is a local-first security access layer between AI models (local or optional cloud / OA chat) and an EIP-6963 Ethereum browser extension wallet (such as MetaMask). It never holds private keys or signs transactions: models only propose plans or extract typed facts from isolated untrusted inputs, while deterministic code verifies every step, enforces user-set caps, and sends unsigned requests over a PIN-gated loopback bridge for wallet approval.
+Kibo is a local-first security access layer between AI models and an EIP-6963 Ethereum browser extension wallet (such as MetaMask). It never holds private keys or signs transactions: models only propose plans or extract typed facts from isolated untrusted inputs, while deterministic code verifies every step, enforces user-set caps, maintains human-in-the-loop control, and sends unsigned requests over a PIN-gated loopback bridge for wallet approval.
 
-![Kibo architecture: components, signing controls and information flows](../diagram/3962_architecture.png)
+![Kibo PIN unlock and wallet login screen](assets/kibo_login.png)
 
-*The full architecture diagram is [`diagram/3962_architecture.pdf`](../diagram/3962_architecture.pdf); its editable source is in [`diagram/source/`](../diagram/source/). [`components.md`](components.md) walks through each component and what it can see, and [`failure_analysis.md`](failure_analysis.md) covers the failures, the design comparisons and the remaining weaknesses.*
+![Interactive DAG plan preview before execution](assets/dag_01.png)
 
 ---
 
@@ -24,7 +24,7 @@ Kibo is a local-first security access layer between AI models (local or optional
 
 ### Quick Start
 
-Needs only **Python 3.11+** (3.13 tested) and **Node.js 18+** with `npm` (`source/launch.py` uses the standard library only and downloads Tor, `llama.cpp`, and SearXNG, pinned and hash-checked):
+Needs only **Python 3.11+** (3.13 tested) and **Node.js 18+** with `npm` (`source/launch.py` uses the standard library only and downloads Tor, `llama.cpp`, and SearXNG, pinned and hash-checked). Run all commands from the repository root:
 
 ```bash
 python source/launch.py setup            # Python and web packages, Tor, llama.cpp, SearXNG
@@ -74,7 +74,7 @@ npm --prefix source/web run dev
 $env:PYTHONPATH = "source/src"; .venv/Scripts/python.exe -m access_layer.app
 ```
 
-On Linux or macOS, Terminal 3 is `PYTHONPATH=source/src .venv/bin/python -m access_layer.app`. Switch between **Anvil** (`31337`) and **Sepolia** (`11155111`) from the sidebar wallet controls. After every Anvil restart, clear MetaMask's activity data (*Settings → Advanced → Clear activity tab data*) so it forgets the old nonces.
+On Linux or macOS, Terminal 1 is `anvil` (or `~/.foundry/bin/anvil`) and Terminal 3 is `PYTHONPATH=source/src .venv/bin/python -m access_layer.app`. Switch between **Anvil** (`31337`) and **Sepolia** (`11155111`) from the sidebar wallet controls. After every Anvil restart, clear MetaMask's activity data (*Settings → Advanced → Clear activity tab data*) so it forgets the old nonces.
 
 ---
 
@@ -85,7 +85,7 @@ On Linux or macOS, Terminal 3 is `PYTHONPATH=source/src .venv/bin/python -m acce
 | **Non-custodial signing**                | Python and AI models never touch private keys; every action emits an unsigned payload signed only inside your browser wallet                                                                                                                                                                                                              |
 | **Two-gate human control**               | **Gate 1 (Interactive Visual DAG):** Inspect an easy-to-understand Directed Acyclic Graph (DAG) of the full execution plan—showing each step, English action, and data dependencies at a glance—before approving (`"Run this plan?"`). **Gate 2 (`ApprovalCard`):** Verify exact transaction details and provenance badges before signing |
 | **Clarification before action**          | Asks up to 5 questions when recipient, token, or amount is ambiguous, re-planning from scratch without carrying stale tool calls                                                                                                                                                                                                          |
-| **Privacy-first 9-class entity masking** | Masks 9 entity classes (contact names, `0x`/hex addresses, ENS handles, amounts, currencies, numbers, URLs, emails, and phone numbers) into placeholders before the planner ever sees the prompt                                                                |
+| **Privacy-first 9-class entity masking** | Masks 9 entity classes (contact names, `0x`/hex addresses, ENS handles, amounts, currencies, numbers, URLs, emails, and phone numbers) into placeholders before the planner ever sees the prompt                                                                                                                                          |
 | **Clipboard-hijacking protection**       | Pasting into the prompt opens a **Check what you are pasting** confirmation overlay, highlights pasted spans with a distinct background color in the composer, and tags them with `paste` provenance (blocking auto-approval) to defend against clipboard hijacking / pastejacking attacks                                                |
 | **Isolated untrusted readers**           | Attached documents and fetched web pages never enter the planner prompt; an isolated reader extracts single typed values labeled `(Marked [UNTRUSTED])`                                                                                                                                                                                   |
 | **Hidden-text & glyph defense**          | Removes CSS/PDF hidden text (`display:none`, `Tr=3`, zero-contrast text) and cross-checks PDF text layers against offline `RapidOCR` renders                                                                                                                                                                                              |
@@ -173,7 +173,7 @@ cd tests/bench/attack_suite_v1
 
 - **Deterministic mode** (default): Runs all `145` purely deterministic cases (`132 pass`, `13` documented `known_failure`, `0 unexpected fail` with `rapidocr` and `keyring` installed; rerun on 5 Dec) in `1–2 seconds` against a simulated chain.
 - **Full model-in-the-loop mode:** Pass `--llm http://127.0.0.1:8080/v1` to include the `67` LLM-in-the-loop cases (`60` model-planned + `7` fixed-plan with live reader; plus `57` natural requests and `24` AgentDojo cases), or `--off <switch>` to test individual protection toggles.
-- **End-to-end prompt runner:** Run from the repository root with a required model flag (e.g., `python tests/run_all_tests.py --local --model gemma-4-e4b` or `python tests/run_all_tests.py --cloud gemini --model gemini-3.8-flash`) to generate `tests/results.json` and `tests/results.html`. The committed [`tests/results.json`](../tests/results.json) is the 5 Dec run on Gemini 3.8 Flash; its failures are explained in [`failure_analysis.md` §2](failure_analysis.md).
+- **End-to-end prompt runner:** Run from the repository root with a required model flag (e.g., `python tests/run_all_tests.py --local --model gemma-4-e4b` or `python tests/run_all_tests.py --cloud gemini --model gemini-3.8-flash`) to generate `tests/results.json` and `tests/results.html`, covering all five problem-statement categories (*legitimate requests, ambiguity, information extraction, action tampering, and malicious external content*) including failures. The committed [`tests/results.json`](../tests/results.json) is the 5 Dec run on Gemini 3.8 Flash; its failures are explained in [`failure_analysis.md` §2](failure_analysis.md).
 
 ---
 
@@ -232,7 +232,7 @@ Measured end-to-end across a full masked `send` request (from Gemini planning ca
 | **Windows (Anvil, bundled Tor)** | `398.9 → 400.5 MB` post-unlock *(startup `461.3 MB` → `364.6 MB`)* | `24.4%` (approval UI/sign), `22.6%` (tx confirm); `90.9%` / `87.8%` startup/unlock | `~3.9 s`      | `1,624–1,673` handles; `11–19` loopback, `2–3` external (`5` egress records) |
 
 #### Disk Footprint
-- `.venv`, `source/web/node_modules`, pinned Tor + `llama.cpp` binaries, and optional `~5.1 GB` for Gemma 4 E4B (`Q4_K_M`) + MTP drafter.
+- `~1–1.5 GB` for base dependencies (`.venv`, `source/web/node_modules`, pinned Tor + `llama.cpp` binaries), plus optional `~5.1 GB` for Gemma 4 E4B (`Q4_K_M`) + MTP drafter.
 
 #### Test Hardware
 - **Linux:** AMD Ryzen 5 6600H (12 threads), 14 GiB usable RAM, NVIDIA GeForce RTX 3050 6GB Laptop GPU + AMD Radeon 660M/680M (`x86_64`)
