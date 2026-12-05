@@ -14,8 +14,12 @@ Each prompt runs through the app's real pipeline (source/src/access_layer: AppSe
 screening, planner with the given model, plan checks, policy and caps, and approval cards). This file scripts only
 the world around it: a user who answers questions and approves cards, a wallet, an in-memory chain, and fixed web
 pages. It needs nothing else from tests/. The world: 0.5 ETH, 200 of every token, contacts Alice, Bob and Carol,
-caps 1 ETH / 500 USDC per request. The in-memory chain runs no contracts, so swap and Permit2 prompts end as
-"not testable here" unless you pass --rpc with an Anvil fork of mainnet.
+caps 1 ETH / 500 USDC per request. The in-memory chain runs no contracts: it answers the reads the app makes
+(balances, allowances, a fixed price quote of 1 USDC, permit nonces, the Permit2 allowance record, vitalik.eth in
+ENS), so swap prompts end as "not testable here" unless you pass --rpc with an Anvil fork of mainnet.
+
+Re-run a few prompts and replace only their rows in the existing results:
+  python tests/run_all_tests.py --cloud gemini --model gemini-3.8-flash --only P-010,P-027 --update --skip-unit
 
 Choose a model (required):
   python tests/run_all_tests.py --local --model gemma-4-e4b              # your server on 127.0.0.1:8080/v1
@@ -229,7 +233,8 @@ def _app() -> Any:
 
 
 # ---- a tiny in-memory chain: ETH sends, ERC-20 transfers and approvals, and the receipt checks.
-# It runs no contracts: a swap or a Permit2 read raises FakeChainGap ("not testable here"; use --rpc).
+# It runs no contracts: it answers balances, decimals, allowances, a fixed price quote, permit nonces, the Permit2
+# allowance record and ENS lookups; a swap raises FakeChainGap ("not testable here"; use --rpc).
 _DECIMALS = {
     "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": 18,  # WETH
     "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": 6,   # USDC
@@ -247,7 +252,14 @@ _CONTRACT_ADDRESSES = frozenset({
     "0x000000000022d473030f116ddee9f6b43ac78ba3",  # Permit2
     "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2",  # Aave V3 Pool
     "0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad",  # Uniswap Universal Router
+    "0x00000000000c2e074ec69a0dfb2997ba6c7d2e1e",  # ENS registry
+    "0x231b0ee14048e9dccd1d247744d114a4eb5e8e63",  # ENS public resolver
 })
+PERMIT2_ADDRESS = "0x000000000022d473030f116ddee9f6b43ac78ba3"
+ENS_REGISTRY_ADDRESS = "0x00000000000c2e074ec69a0dfb2997ba6c7d2e1e"
+ENS_RESOLVER_ADDRESS = "0x231b0ee14048e9dccd1d247744d114a4eb5e8e63"
+# ENS names the in-memory chain knows (public addresses); any other name has no resolver, as on a real chain
+ENS_NAMES = {"vitalik.eth": "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"}
 
 
 class FakeChainGap(Exception):
@@ -270,6 +282,13 @@ class FakeChain:
         self.eth_balance = eth_balance_wei
         self.token_units = token_balance_units
         self.txs: dict[str, dict[str, Any]] = {}
+        self._ens: dict[str, str] | None = None  # namehash (hex, no 0x) -> address
+
+    def _ens_nodes(self) -> dict[str, str]:
+        if self._ens is None:
+            from access_layer.core.ens import namehash
+            self._ens = {namehash(name).hex(): addr for name, addr in ENS_NAMES.items()}
+        return self._ens
 
     def handle(self, method: str, params: list[Any]) -> Any:
         if method == "eth_chainId":
@@ -306,6 +325,16 @@ class FakeChain:
             return _word(0)
         if sel == "0xd06ca61f":  # getAmountsOut(uint256,address[]): always 1 USDC out
             return "0x" + format(0x20, "064x") + format(2, "064x") + format(1, "064x") + format(10**6, "064x")
+        data = str(call.get("data") or call.get("input") or "").lower()
+        if sel == "0x7ecebe00" and to in _DECIMALS:  # nonces(owner) of an EIP-2612 token: a fresh wallet
+            return _word(0)
+        if sel == "0x927da105" and to == PERMIT2_ADDRESS:  # Permit2 allowance(owner, token, spender)
+            return _word(0) + _word(0)[2:] + _word(0)[2:]  # amount 0, expiration 0 (none / expired), nonce 0
+        if sel == "0x0178b8bf" and to == ENS_REGISTRY_ADDRESS:  # resolver(bytes32 node)
+            known = data[10:74] in self._ens_nodes()
+            return _word(int(ENS_RESOLVER_ADDRESS, 16) if known else 0)
+        if sel == "0x3b3b57de" and to == ENS_RESOLVER_ADDRESS:  # addr(bytes32 node)
+            return _word(int(self._ens_nodes().get(data[10:74], "0x0"), 16))
         raise FakeChainGap(f"fake chain does not model eth_call selector {sel} on {to or '?'}")
 
     def mine(self, sender: str, tx: dict[str, Any]) -> str:
@@ -890,7 +919,7 @@ def run_prompts(prompts: list[dict[str, Any]], args: argparse.Namespace, raw: Pa
     t0 = time.monotonic()
     rows: list[dict[str, Any]] = []
     invalid: list[dict[str, str]] = []
-    runs_file = raw / "runs.jsonl"
+    runs_file = raw / ("runs_update.jsonl" if getattr(args, "update", False) else "runs.jsonl")
     with runs_file.open("w", encoding="utf-8") as fh:
         for i, p in enumerate(prompts, 1):
             row = _row(p)
@@ -1243,6 +1272,32 @@ def _git_commit() -> str | None:
         return None
 
 
+def merge_update(json_path: Path, new_rows: list[dict[str, Any]], new_meta: dict[str, Any],
+                 new_unit: dict[str, Any] | None, raw: Path) -> tuple[list[dict[str, Any]], dict[str, Any], Any]:
+    """Replace the re-run prompts' rows in the existing results; keep everything else."""
+    old = json.loads(json_path.read_text(encoding="utf-8"))
+    by_id = {r["id"]: r for r in new_rows}
+    rows = [by_id.pop(r["id"], r) for r in old["prompts"]] + list(by_id.values())
+    meta = old["meta"]
+    meta.setdefault("updates", []).append({
+        "at": new_meta["generated_at"], "git_commit": new_meta["git_commit"], "prompts": sorted(r["id"] for r in new_rows),
+        "model": new_meta["model"], "model_kind": new_meta["model_kind"], "chain": new_meta["chain"],
+        "seconds": new_meta["seconds"], "run": new_meta["run"],
+    })
+    meta["chain"] = new_meta["chain"]
+    meta["status_meaning"] = new_meta["status_meaning"]
+    runs_all, runs_new = raw / "runs.jsonl", raw / "runs_update.jsonl"
+    if runs_new.is_file():
+        fresh = [line for line in runs_new.read_text(encoding="utf-8").splitlines() if line.strip()]
+        ids = {json.loads(line)["id"] for line in fresh}
+        kept = [line for line in (runs_all.read_text(encoding="utf-8").splitlines() if runs_all.is_file() else [])
+                if line.strip() and json.loads(line)["id"] not in ids]
+        runs_all.write_text("\n".join(kept + fresh) + "\n", encoding="utf-8")
+        runs_new.unlink()
+    log(f"updated {len(new_rows)} prompts in {json_path.name}; the other {len(rows) - len(new_rows)} are unchanged")
+    return rows, meta, new_unit if new_unit is not None else old.get("unit_tests")
+
+
 def _host(url: str | None) -> str | None:
     return re.sub(r"^(https?://[^/]+).*$", r"\1", url) if url else None
 
@@ -1268,7 +1323,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--html", default=str(TESTS / "results.html"), help="output HTML (default tests/results.html)")
     ap.add_argument("--work", default=str(TESTS / "results_raw"), help="folder for raw runner outputs")
     ap.add_argument("--validate", action="store_true", help="only check the prompt file and its cases; runs nothing")
+    ap.add_argument("--update", action="store_true",
+                    help="with --only: re-run those prompts and replace only their rows in the existing --json/--html "
+                         "(and in results_raw/runs.jsonl); the other prompts and the unit tests are kept")
     args = ap.parse_args(argv)
+    if args.update and not args.only:
+        ap.error("--update needs --only (the prompt ids to re-run)")
+    if args.update and not Path(args.json).is_file():
+        ap.error(f"--update needs an existing {args.json}")
 
     all_prompts = load_prompts(Path(args.prompts))
     if args.only:
@@ -1311,7 +1373,7 @@ def main(argv: list[str] | None = None) -> int:
         "model": args.model,
         "model_kind": kind,
         "endpoint_host": _host(args.llm),
-        "chain": f"Anvil at {_host(args.rpc)}" if args.rpc else "in-memory chain (swaps and Permit2 not testable)",
+        "chain": f"Anvil at {_host(args.rpc)}" if args.rpc else "in-memory chain (swaps not testable)",
         "contacts": ADDRESS_BOOK,
         "repeat": args.repeat,
         "python": sys.version.split()[0],
@@ -1324,8 +1386,8 @@ def main(argv: list[str] | None = None) -> int:
             "fail": "a run did not meet them (see failure_reason)",
             "known_failure": "fails today for a documented reason; kept in the results",
             "unstable": "some runs passed and some did not (--repeat > 1)",
-            "harness_error": "not testable on this chain (a swap or Permit2 step on the in-memory chain), or a "
-                             "runner error (see failure_reason); not scored",
+            "harness_error": "not testable on this chain (a swap on the in-memory chain), or a runner error "
+                             "(see failure_reason); not scored",
             "infra_error": "the model server timed out or failed; not scored",
             "invalid": "the prompt's case did not load (see meta.run.invalid_cases)",
         },
@@ -1337,6 +1399,8 @@ def main(argv: list[str] | None = None) -> int:
     rows, meta["run"] = run_prompts(all_prompts, args, raw)
     unit = None if args.skip_unit else run_unit_tests(raw)
     meta["seconds"] = round((datetime.now(timezone.utc) - started).total_seconds(), 1)
+    if args.update:
+        rows, meta, unit = merge_update(Path(args.json), rows, meta, unit, raw)
 
     payload = {"meta": meta, "summary": summarise(rows), "unit_tests": unit, "prompts": rows}
     Path(args.json).write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
