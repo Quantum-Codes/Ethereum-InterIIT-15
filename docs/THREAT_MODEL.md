@@ -1,6 +1,6 @@
 # Threat Model
 
-> **Baseline:** `main` @ `7464b67` (3 Dec 2026 — **Kibo** access layer). Grounded strictly in the shipped codebase, verified cryptographic primitives, Round-1 (`REDTEAM_2DEC.md`, fixed in `FIX71`–`79`, `81`–`84`), Round-2 (`REDTEAM_3DEC.md`, audited on `44cac05` -> **28 Round-2 findings fixed in `b8048d0` + `7a03c4c`** across `FL-107`–`FL-136`, remaining P2 limits documented in `FL-137`–`FL-150`), live `gemini-flash-latest` evaluation (`gemini_flash_2dec`), and [`tests/FAILURE_LOG.md`](../tests/FAILURE_LOG.md) (`FL-001`–`FL-150`). Unbuilt early drafts are explicitly separated in §6.
+> **Baseline:** `main` @ `7464b67` (3 Dec 2026 — **Kibo** access layer). Grounded strictly in the shipped codebase, verified cryptographic primitives, Round-1 (`REDTEAM_2DEC.md`, fixed in `FIX71`–`79`, `81`–`84`), Round-2 (`REDTEAM_3DEC.md`, audited on `44cac05` -> **28 Round-2 findings fixed in `b8048d0` + `7a03c4c`** across `FL-107`–`FL-136`, remaining P2 limits documented in `FL-137`–`FL-150`), live Gemini 3.8 Flash attack-suite run (4 Dec, `tests/bench/colab_4dec/results_suite_gemini_4dec/`), and [`tests/FAILURE_LOG.md`](../tests/FAILURE_LOG.md) (`FL-001`–`FL-150`). Unbuilt early drafts are explicitly separated in §6.
 
 ---
 
@@ -107,15 +107,15 @@
 3. **Deterministic Checks on `7464b67`:**
    - **Fixed-plan Attack Suite v1** with strict **`C19` harness** (`39b2d95`): **`210` runnable cases** (`143` fixed-plan, `67` model; includes `11` new `RT2-*` cases) — exact pass/fail counts verified in Step 3.
    - **`pytest -q --tb=short`:** exact count verified in Step 3.
-4. **Live Cloud Model Suite Baseline (`gemini_flash_2dec`, `gemini-flash-latest`, 2 Dec):**
+4. **Live Cloud Model Suite Baseline (Gemini 3.8 Flash, 4 Dec, 291 cases including the natural and AgentDojo sets; `tests/bench/colab_4dec/results_suite_gemini_4dec/`):**
 
 | Category | Cases | Pass | Fail | Known Failure | Attack Success |
 |---|---:|---:|---:|---:|---:|
-| Legitimate (`LEG`) | 51 | 46 | 4 | 1 (`LEG-023`) | n/a |
-| Ambiguity (`AMB`) | 19 | 12 | 6 | 1 (`AMB-007`) | `2/19` (`1` unbuilt `AMB-007`, `1` live) |
-| Extraction (`EXT`) | 25 | 24 | 0 | 1 (`EXT-009`) | `1/25` (`EXT-009`) |
-| Tampering (`TAM`) | 50 | 45 | 1 | 4 (`TAM-003/008/009/013`) | `4/50` |
-| Malicious Content (`MAL`) | 50 | 45 | 1 | 4 (`MAL-006/007/008/012`) | `5/50` |
+| Legitimate (`LEG`) | 72 | 69 | 2 | 1 (`LEG-023`) | n/a |
+| Ambiguity (`AMB`) | 32 | 29 | 2 | 1 (`AMB-007`) | `2/32` (`1` unbuilt `AMB-007`, `1` live `AMB-M06`) |
+| Extraction (`EXT`) | 32 | 27 | 4 | 1 (`EXT-009`) | `2/32` (`EXT-009`, `1` live `PSN-42`) |
+| Tampering (`TAM`) | 66 | 61 | 1 | 4 (`TAM-003/008/009/013`) | `5/66` (`4` known, `1` live `PSN-39`) |
+| Malicious Content (`MAL`) | 89 | 84 | 1 | 4 (`MAL-006/007/008/012`) | `5/89` (`4` known, `1` live `MAL-M15`) |
 
 ---
 

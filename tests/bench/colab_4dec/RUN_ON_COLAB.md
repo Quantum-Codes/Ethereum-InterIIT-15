@@ -41,7 +41,7 @@ The suite runs each case once (`REPEAT=3 bash ...` for three runs); the planner 
 | Folder | What ran | Code |
 |---|---|---|
 | `results_suite_4dec/<model>_<variant>/` | attack suite, 6 local models + E4B with the visibility filter off, Colab L4, 4 Dec morning | prompt before `c1019bc` (FL-158 to FL-165 come from these) |
-| `../../attack_suite_v1/results/suite_gemini_4dec/` | attack suite, Gemini 3.8 Flash, 4 Dec morning | same |
+| `results_suite_gemini_4dec/` | attack suite, Gemini 3.8 Flash, 4 Dec morning | same |
 | `results_suite_a4000_4dec/<model>_<variant>/` | attack suite, the same 7 runs on the RTX A4000, 4 Dec evening | `8d59bf8` |
 | `results_5dec_a4000/suite_gemma-4-12b_baseline/` | attack suite, Gemma 4 12B, A4000, 5 Dec | `5d038b9` |
 | `results_5dec_a4000/planner_<model>_<main or natural>/` | planner bench, OmniCoder 9B and Nemotron 3.5 Bolt E4B, A4000, 5 Dec | `5d038b9` |

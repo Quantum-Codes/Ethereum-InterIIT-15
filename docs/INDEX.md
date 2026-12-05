@@ -29,7 +29,7 @@
 - **[agent_anchors/BRIDGE_AND_PROTOCOLS.md](agent_anchors/BRIDGE_AND_PROTOCOLS.md)** — Loopback WebSocket protocol (`v=1`), PIN-encrypted vault & monotonic backoff limiter, `setup`/`defaults`/`token_lookup`/`hello` schemas, egress, `approvals_record.json`, & `run_record/1` schemas.
 - **[agent_anchors/ARCHITECTURE_DRIFT.md](agent_anchors/ARCHITECTURE_DRIFT.md)** — Exact deltas between early November designs and the shipped build (`ad7d9c2`).
 - **[agent_anchors/DEEPCHECK_REFERENCE.md](agent_anchors/DEEPCHECK_REFERENCE.md)** — Hardcoded constants/limits (`MAX_CLARIFICATION_ROUNDS = 5`, `4096` tokens, vault/backoff params), network tiers, and deep-check reconciliation.
-- **[agent_anchors/TESTING_AND_BENCH_GUIDE.md](agent_anchors/TESTING_AND_BENCH_GUIDE.md)** — Automated checks, `C19`-fixed `199`-case attack suite, `gemini_flash_2dec` results, `FIX87`–`90` prompt-variant benches, `FIX38` ablation, and hand tests.
+- **[agent_anchors/TESTING_AND_BENCH_GUIDE.md](agent_anchors/TESTING_AND_BENCH_GUIDE.md)** — Automated checks, `C19`-fixed `199`-case attack suite, live Gemini suite results, `FIX87`–`90` prompt-variant benches, `FIX38` ablation, and hand tests.
 
 ---
 
