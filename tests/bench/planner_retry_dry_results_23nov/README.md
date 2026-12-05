@@ -20,7 +20,7 @@ Why one scorer: the DRY package's own scorer adds extra lenient judge rules (yes
 ## What it shows
 - **One retry helps every model a little:** +1.3 to +3.8 points correct, and much more on valid (Gemma 12B 66.9% to 89.8% valid, but only +2.9 points correct). A retry mostly turns an invalid plan into a valid-but-wrong one. It is the product's existing behaviour, so these "+ one retry" numbers are what the shipped planner actually achieves.
 - **DRY 0.8 hurts every model:** 4.3 to 13.3 points lower, and on the 204 cases whose correct plan repeats a tool, worse still. DRY penalises repeated token sequences, and a valid plan repeats tool names, placeholders and YAML keys on purpose. It also does not stop runaway outputs: Gemma 12B still hits the token cap 127 times (123 without DRY), and LFM2.5 goes up from 110 to 186.
-- **"DRY soft" did nothing:** 2,661 of 2,700 outputs are word-for-word identical to the first attempt. With `dry_allowed_length 6` and sequence breakers on every YAML punctuation mark, almost no repeat is long enough to be penalised. It is not evidence either way.
+- **"DRY soft" ran but barely changed anything:** 2,661 of 2,700 outputs are word-for-word identical to the first attempt. With `dry_allowed_length 6` and sequence breakers on every YAML punctuation mark, almost no repeat is long enough to be penalised. It is not evidence either way.
 - **Decision:** keep the single retry (already in the product); do not use DRY.
 
 ## Files
