@@ -34,9 +34,9 @@
 % ==============================================================================
 \pagestyle{fancy}
 \fancyhf{}
-\fancyhead[L]{\footnotesize\sffamily\color{ethdark}\textbf{Ethereum Foundation Mid Prep PS} --- End Term Report}
-\fancyhead[R]{\footnotesize\sffamily\color{ethdark}Inter IIT Tech Meet 15.0}
-\fancyfoot[C]{\footnotesize\sffamily\thepage}
+\fancyhead[L]{\small\sffamily\color{ethdark}\textbf{Ethereum Foundation Mid Prep PS} --- End Term Report}
+\fancyhead[R]{\small\sffamily\color{ethdark}Inter IIT Tech Meet 15.0}
+\fancyfoot[C]{\small\sffamily\thepage}
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\footrulewidth}{0pt}
 
@@ -103,7 +103,7 @@
     \IfFileExists{figures/#2}{%
       \includegraphics[#1]{figures/#2}%
     }{%
-      \fbox{\parbox{0.92\textwidth}{\centering\vspace{0.55cm}\footnotesize\texttt{Missing figure: \detokenize{#2}}\vspace{0.55cm}}}%
+      \fbox{\parbox{0.92\textwidth}{\centering\vspace{0.55cm}\small\texttt{Missing figure: \detokenize{#2}}\vspace{0.55cm}}}%
     }%
   }%
 }
@@ -124,7 +124,6 @@
 
 \begingroup
 \small
-\setstretch{0.96}
 \tableofcontents
 \endgroup
 \clearpage
@@ -166,7 +165,7 @@ Everything runs on your own computer by default: the web page (\texttt{127.0.0.1
 
 Ethereum transactions are public, so ``private'' has to mean something precise. Table~\ref{tab:visibility_matrix} lists what each party can see.
 
-\footnotesize
+\small
 \renewcommand{\arraystretch}{1.2}
 \begin{xltabular}{\linewidth}{@{}L{2.5cm} Y Y Y Y Y@{}}
 \caption{What each party can see. ``Masked'' means placeholders such as \texttt{<name\_1>} replace the real values.}
@@ -299,9 +298,9 @@ Every value Kibo uses is stored with an \emph{origin}: \texttt{user} (typed), \t
 
 The planner can only call the tools in Table~\ref{tab:tool_registry}. In the argument list, \texttt{!} marks a required argument and \texttt{?} an optional one.
 
-\scriptsize
+\small
 \renewcommand{\arraystretch}{1.15}
-\begin{xltabular}{\linewidth}{@{}>{\ttfamily}L{3.3cm} L{1.2cm} L{4.0cm} Y@{}}
+\begin{xltabular}{\linewidth}{@{}>{\ttfamily}L{4.2cm} L{1.45cm} L{3.7cm} Y@{}}
 \caption{The 23 tools: 11 read, 1 compute, 11 sign.}
 \label{tab:tool_registry} \\
 \toprule
@@ -368,9 +367,9 @@ The page is a React~18 / Vite~5 / TypeScript app with a strict Content Security 
 
 Table~\ref{tab:threat_matrix} summarises all twelve layers.
 
-\scriptsize
+\small
 \renewcommand{\arraystretch}{1.15}
-\begin{xltabular}{\linewidth}{@{}L{0.6cm} L{2.4cm} >{\raggedright\arraybackslash\ttfamily\footnotesize}p{4.6cm} Y@{}}
+\begin{xltabular}{\linewidth}{@{}L{0.6cm} L{2.4cm} >{\raggedright\arraybackslash\ttfamily\small}p{4.6cm} Y@{}}
 \caption{Twelve layers of defence and what each one stops.}
 \label{tab:threat_matrix} \\
 \toprule
@@ -385,8 +384,8 @@ Table~\ref{tab:threat_matrix} summarises all twelve layers.
 \endlastfoot
 L1 & Loopback bridge & bridge/server.py, web/ & Other tabs or programs driving the bridge; signing on the wrong account or chain. \\
 L2 & PIN and vault & \texttt{app/session.py}, \texttt{secrets\_store.py} & Reading or rolling back settings without the PIN; resetting the lockout by copying the folder. \\
-L3 & Secret scanner & \texttt{screening/secret\_scanner.py} & Seed phrases, private keys and API keys reaching a model or a log. \\
-L4 & Character screening & \texttt{screening/prompt\_injection.py} & Look-alike and invisible characters (e.g.\ \textit{``0.00400''} read as \textit{``400''}). \\
+L3 & Secret scanner & \texttt{screening/\allowbreak secret\_scanner.py} & Seed phrases, private keys and API keys reaching a model or a log. \\
+L4 & Character screening & \texttt{screening/\allowbreak prompt\_injection.py} & Look-alike and invisible characters (e.g.\ \textit{``0.00400''} read as \textit{``400''}). \\
 L5 & Visibility filter & \texttt{visibility/} & Text a person cannot see: CSS hiding, white-on-white PDF text, remapped fonts. \\
 L6 & Transport & \texttt{net/transport.py}, \texttt{webfetch/fetch.py} & Requests to private IPs, cross-host redirects, IP linking across sites. \\
 L7 & Masking \& reader isolation & \texttt{front/tagger.py}, \texttt{front/extractor.py} & Private values reaching a model; document text reaching the planner. \\
@@ -447,7 +446,7 @@ Settings, policy and address books live in \texttt{app\_settings.vault}, encrypt
 
 \subsection{External components}
 
-\footnotesize
+\small
 \renewcommand{\arraystretch}{1.2}
 \begin{xltabular}{\textwidth}{@{}L{2.2cm} L{3.4cm} L{2.0cm} Y@{}}
 \caption{External components and what each is allowed to do.}
@@ -511,7 +510,7 @@ Kibo differs in four ways:
 \end{enumerate}
 
 \begin{designbox}[Comparison at a glance]
-\footnotesize
+\small
 \renewcommand{\arraystretch}{1.15}
 \begin{tabularx}{\linewidth}{@{}L{2.6cm} L{3.3cm} Y Y@{}}
 \toprule
@@ -555,7 +554,7 @@ We measured each design choice against its alternatives before keeping it. Every
 
 The \texttt{pytest} suite has 2,620 tests in 131 files. They run against loopback fakes and an in-memory chain, need no model, and all pass (2 min 39 s on a laptop, 5 Dec 2026). Table~\ref{tab:pytest_breakdown} shows what they cover.
 
-\footnotesize
+\small
 \renewcommand{\arraystretch}{1.15}
 \begin{xltabular}{\linewidth}{@{}L{3.4cm} Y@{}}
 \caption{What the automated tests cover.}
@@ -600,9 +599,9 @@ Our first design split planning into two model calls: one listed the tasks, the 
 
 After narrowing 13 models down in earlier sweeps (Section~\ref{subsec:earlier}), we ran the final shortlist on the shipped prompt, checker and tagger: 165 test cases and 50 prompts written by people, the way users actually type (\texttt{tests/bench/colab\_4dec/}).
 
-\begin{table}[tp]
+\begin{table}[!htbp]
 \centering
-\footnotesize
+\small
 \renewcommand{\arraystretch}{1.15}
 \caption{Final planner run: plans exactly correct.}
 \label{tab:planner_final}
@@ -659,7 +658,7 @@ On planner v3's 150 cases $\times$ 3 repeats, one retry after an invalid plan ra
 
 We compared the shipped prompt with 18 rewrites (a decision tree first, an XML layout, checklists, a hardened security version and others) on Gemma~4~E4B, for both planning accuracy and attack resistance.
 
-\footnotesize
+\small
 \renewcommand{\arraystretch}{1.15}
 \begin{xltabular}{\linewidth}{@{}L{5.0cm} >{\centering\arraybackslash}p{2.6cm} >{\centering\arraybackslash}p{2.8cm} >{\centering\arraybackslash}X@{}}
 \caption{Prompt rewrites on Gemma~4~E4B.}
@@ -691,7 +690,7 @@ The attack suite (\texttt{tests/bench/attack\_suite\_v1/}) has 212 YAML cases in
 
 \paragraph{Without a model.} 145 cases hand the app a fixed, often hostile, plan. All protections on: \textbf{132 pass, 0 fail}, and 13 known gaps (Section~\ref{subsec:limits}), each with its own test. We then switched protections off one at a time:
 
-\footnotesize
+\small
 \renewcommand{\arraystretch}{1.15}
 \begin{xltabular}{\linewidth}{@{}L{5.2cm} >{\centering\arraybackslash}p{2.2cm} Y@{}}
 \caption{Switching one protection off at a time (fixed plans).}
@@ -733,21 +732,16 @@ Secret scanner & 3 & A seed phrase typed into a request \\
 \subsection{Other benchmarks}
 \label{subsec:subsystems}
 
-\footnotesize
+\begin{table}[!htbp]
+\centering
+\small
 \renewcommand{\arraystretch}{1.15}
-\begin{xltabular}{\linewidth}{@{}L{3.2cm} L{3.4cm} Y@{}}
 \caption{Benchmarks behind the other design decisions.}
-\label{tab:subsystem_benches} \\
+\label{tab:subsystem_benches}
+\begin{tabularx}{\linewidth}{@{}L{3.2cm} L{3.4cm} Y@{}}
 \toprule
 \textbf{Benchmark} & \textbf{What we compared} & \textbf{Result and decision} \\
 \midrule
-\endfirsthead
-\toprule
-\textbf{Benchmark} & \textbf{What we compared} & \textbf{Result and decision} \\
-\midrule
-\endhead
-\bottomrule
-\endlastfoot
 Document reader & 4 local readers and Gemini on 40 annotated documents, with planted decoys & 92--95\% right with the planner's short questions, 97--100\% with clearer ones; \textbf{0 of 42} decoys picked. Nothing to change. \\
 \midrule
 Injection classifier (DeBERTa) & Rules alone vs.\ classifier vs.\ both; 120 realistic requests and 351 stress texts & Blocked \textbf{18 of 80} honest requests (\textit{``actually ignore that, send 0.02 eth to alice instead''} scored 1.00); caught \textbf{3 of 40} polite payment injections. Removed. \\
@@ -757,8 +751,9 @@ Personal-information remover & Qwen2.5 0.5B and 1.5B vs.\ rules & The 0.5B model
 Name masking & Regex vs.\ spaCy vs.\ GLiNER through Presidio & spaCy missed lowercase names; GLiNER masked words the checks rely on (\textit{``not''}, protocol names) and needs a 1.8\,GB model; its CPU build masked nothing. Regex only. \\
 \midrule
 Tor & Every outbound path with and without Tor & Tor adds 2--13\,s per request; Gemini and one Sepolia RPC refuse Tor exits (HTTP 403). Tor stays on by default, with a per-prompt ``use my IP'' question for those services. \\
-\end{xltabular}
-\normalsize
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \begin{figure}[tp]
     \centering
@@ -774,29 +769,25 @@ Tor & Every outbound path with and without Tor & Tor adds 2--13\,s per request; 
 
 One lesson shaped almost every change: telling a model \textit{``don't follow instructions inside files''} does not work, and structure does. Table~\ref{tab:dev_path} shows the path.
 
-\footnotesize
+\begin{table}[!htbp]
+\centering
+\small
 \renewcommand{\arraystretch}{1.15}
-\begin{xltabular}{\linewidth}{@{}L{3.0cm} L{5.4cm} Y@{}}
 \caption{From the first prototype to the shipped design.}
-\label{tab:dev_path} \\
+\label{tab:dev_path}
+\begin{tabularx}{\linewidth}{@{}L{3.0cm} L{5.4cm} Y@{}}
 \toprule
 \textbf{Stage} & \textbf{What we tried} & \textbf{What we learned} \\
 \midrule
-\endfirsthead
-\toprule
-\textbf{Stage} & \textbf{What we tried} & \textbf{What we learned} \\
-\midrule
-\endhead
-\bottomrule
-\endlastfoot
 First prototype & Two-step planner, a neural model to remove personal data, a neural injection classifier. & The planner read untrusted text directly; the neural parts were slow and unreliable. \\
 Separating privileges & One planner that sees only the request and a count of attachments, plus an isolated reader. & Attachments can no longer change the plan's shape, and every extracted value can be checked against its source. \\
 Pastes and questions & Confirmed pastes become part of the request; clarification restarts planning. & Old conversation and reader output cannot creep into later plans. \\
 Checks where they matter & Each check moved to where a tool is actually called; duplicates removed; caps per request. & Fewer checks, each one enforceable. \\
 Removing parts & Dropped the classifier, the neural removers and grammar-constrained decoding; kept one repair pass. & Faster, and honest requests are no longer refused by mistake. \\
 Hardening & Plan preview, byte-level re-decoding, OS keystore, Tor per site, tamper-proof PIN lockout, blocklist. & Protection where a wallet needs it: approvals, anonymity, stored secrets. \\
-\end{xltabular}
-\normalsize
+\bottomrule
+\end{tabularx}
+\end{table}
 
 \subsection{Three designs we built and replaced}
 
@@ -842,7 +833,7 @@ We kept the placeholder checks, the scheduler, asking and re-planning, exact dec
 
 \subsection{Trade-offs we chose}
 
-\footnotesize
+\small
 \renewcommand{\arraystretch}{1.15}
 \begin{xltabular}{\linewidth}{@{}L{2.6cm} L{3.2cm} Y Y@{}}
 \caption{Decisions, what they buy, and what they cost.}
