@@ -102,3 +102,13 @@ Reproducible from [`tests/`](tests/) and detailed in [`docs/failure_analysis.md`
 | End-term report, threat model & full docs index | [`docs/3962_endterm_report.pdf`](docs/3962_endterm_report.pdf) · [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) · [`docs/INDEX.md`](docs/INDEX.md) |
 
 > **Honest limits:** Kibo is a prototype tested on Sepolia and local Anvil forks with synthetic accounts. Open weaknesses and trade-offs are documented in [`docs/failure_analysis.md` §3](docs/failure_analysis.md).
+
+---
+
+## The team
+
+- [Ankit Sinha](https://www.linkedin.com/in/-ankit-sinha/) (lead)
+- [Kartik Singh](https://www.linkedin.com/in/kartik-singh-25a550376/)
+- [Ananth Ram Omkar K Prabhu](https://www.linkedin.com/in/ananth-ram-omkar-k-prabhu/)
+- [Baishali Jena](https://www.linkedin.com/in/baishali-jena-b2a871379/)
+- [Shreyansh Verma](https://www.linkedin.com/in/shreyansh-verma-285462370/)
