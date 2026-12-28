@@ -2,7 +2,7 @@
 
 # Kibo — Self-Sovereign AI Access Layer for Ethereum Wallets
 
-> 4th place out of all IITs at InterIIT TechMeet 15.0, IIT Guwahati
+> **4th on the Ethereum Foundation problem statement at Inter IIT Tech Meet 15.0, IIT Guwahati**, for IIT Tirupati
 
 Type what you want (*"pay Alice 20 USDC from this PDF invoice"*, *"swap 0.1 ETH to DAI on SushiSwap"*, *"what has Uniswap been allowed to spend?"*). Kibo uses a local open-source model to plan the steps, verifies every action with deterministic code, shows exactly what will happen, and hands an **unsigned** payload to your own browser wallet. **Zero key custody, zero team-operated servers, and every external provider is optional or swappable.**
 
@@ -109,8 +109,10 @@ Reproducible from [`tests/`](tests/) and detailed in [`docs/failure_analysis.md`
 
 ## The team
 
-- [Ankit Sinha](https://www.linkedin.com/in/-ankit-sinha/) (lead)
-- [Kartik Singh](https://www.linkedin.com/in/kartik-singh-25a550376/)
-- [Ananth Ram Omkar K Prabhu](https://www.linkedin.com/in/ananth-ram-omkar-k-prabhu/)
-- [Baishali Jena](https://www.linkedin.com/in/baishali-jena-b2a871379/)
-- [Shreyansh Verma](https://www.linkedin.com/in/shreyansh-verma-285462370/)
+Kibo was built by five students from IIT Tirupati.
+
+- **Ankit Sinha** (team lead): [LinkedIn](https://www.linkedin.com/in/-ankit-sinha/), [website](https://quantum-codes.github.io/kibo/), GitHub [Quantum-Codes](https://github.com/Quantum-Codes) and [dumbguy123](https://github.com/dumbguy123). Both accounts are Ankit's, and most of Ankit's commits here are under `dumbguy123`.
+- **Kartik Singh**: [LinkedIn](https://www.linkedin.com/in/kartik-singh-25a550376/), GitHub [kkkkkcloud](https://github.com/kkkkkcloud) and [Kartikisbest](https://github.com/Kartikisbest)
+- **Ananth Ram Omkar K Prabhu**: [LinkedIn](https://www.linkedin.com/in/ananth-ram-omkar-k-prabhu/), GitHub [O-tech477](https://github.com/O-tech477)
+- **Baishali Jena**: [LinkedIn](https://www.linkedin.com/in/baishali-jena-b2a871379/), GitHub [BJ008Creative](https://github.com/BJ008Creative)
+- **Shreyansh Verma**: [LinkedIn](https://www.linkedin.com/in/shreyansh-verma-285462370/)
