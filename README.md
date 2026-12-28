@@ -2,6 +2,8 @@
 
 # Kibo — Self-Sovereign AI Access Layer for Ethereum Wallets
 
+> 4th place out of all IITs at InterIIT TechMeet 15.0, IIT Guwahati
+
 Type what you want (*"pay Alice 20 USDC from this PDF invoice"*, *"swap 0.1 ETH to DAI on SushiSwap"*, *"what has Uniswap been allowed to spend?"*). Kibo uses a local open-source model to plan the steps, verifies every action with deterministic code, shows exactly what will happen, and hands an **unsigned** payload to your own browser wallet. **Zero key custody, zero team-operated servers, and every external provider is optional or swappable.**
 
 ## Demo
