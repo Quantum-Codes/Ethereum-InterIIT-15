@@ -113,6 +113,6 @@ Kibo was built by five students from IIT Tirupati.
 
 - **Ankit Sinha** (team lead): [LinkedIn](https://www.linkedin.com/in/-ankit-sinha/), [website](https://quantum-codes.github.io/kibo/), GitHub [Quantum-Codes](https://github.com/Quantum-Codes) and [dumbguy123](https://github.com/dumbguy123). Both accounts are Ankit's, and most of Ankit's commits here are under `dumbguy123`.
 - **Kartik Singh**: [LinkedIn](https://www.linkedin.com/in/kartik-singh-25a550376/), GitHub [kartikssingh](https://github.com/kartikssingh), [kkkkkcloud](https://github.com/kkkkkcloud) and [Kartikisbest](https://github.com/Kartikisbest)
-- **Ananth Ram Omkar K Prabhu**: [LinkedIn](https://www.linkedin.com/in/ananth-ram-omkar-k-prabhu/), GitHub [O-tech477](https://github.com/O-tech477)
-- **Baishali Jena**: [LinkedIn](https://www.linkedin.com/in/baishali-jena-b2a871379/), GitHub [BJ008Creative](https://github.com/BJ008Creative)
+- **Ananth Ram Omkar K Prabhu**: [LinkedIn](https://www.linkedin.com/in/ananth-ram-omkar-k-prabhu/), GitHub [O-tech477](https://github.com/O-tech477) and [coding4rust](https://github.com/coding4rust)
+- **Baishali Jena**: [LinkedIn](https://www.linkedin.com/in/baishali-jena-b2a871379/), GitHub [BJ008Creative](https://github.com/BJ008Creative) and [bluejk008](https://github.com/bluejk008)
 - **Shreyansh Verma**: [LinkedIn](https://www.linkedin.com/in/shreyansh-verma-285462370/), GitHub [Shreyansh-Verma007](https://github.com/Shreyansh-Verma007)
